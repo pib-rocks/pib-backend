@@ -8,7 +8,7 @@ from typing import Any, Optional
 
 from std_msgs.msg import String
 
-from voice_assistant.chat_turn import STATE_CANCELLED, turn_state_event
+from voice_assistant.chat_turn import STATE_CANCELLED, STATE_FAILED, turn_state_event
 
 
 def _chat():
@@ -201,8 +201,8 @@ class ChatTurnTraceMixin:
     def _emit_turn_state(
         self, turn_id: str, state: str, chat_id: str, *, reason: str = ""
     ) -> None:
-        """Publish running / cancelled / completed for one explicit turn id."""
-        if not turn_id:
+        """Publish running / cancelled / completed / failed for one turn."""
+        if not turn_id and not (state == STATE_FAILED and chat_id):
             return
         publisher = getattr(self, "_turn_trace_publisher", None)
         if publisher is None:
