@@ -202,7 +202,7 @@ def hermes_turn_has_a_provider_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         hermes_agent_client,
         "provider_key_for_turn",
-        lambda: "fixture-hermes-key",
+        lambda *_args, **_kwargs: "fixture-hermes-key",
     )
 
 

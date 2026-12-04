@@ -163,24 +163,48 @@ def clear_provider_key_cache() -> None:
         _provider_key_cache = None
 
 
-def _cached_provider_key_for_current_profile() -> Optional[str]:
-    """Resolve and cache the store key for the active profile route."""
+def _cached_provider_key_for_current_profile(
+    profile_dir: Optional[str] = None,
+) -> Optional[str]:
+    """Resolve and cache the store key for the target profile route.
+
+    When ``profile_dir`` is given, the route is read from that personality's
+    ``config.yaml`` instead of the ambient ``HERMES_HOME`` base config (PR-2125).
+    """
     global _provider_key_cache
     from pib_api_client.key_store_client import read_key_store_epoch
 
-    model, provider, _base_url, env_vars = profile_hermes_settings()
+    if profile_dir is not None:
+        model, provider, _base_url, env_vars = profile_hermes_settings(profile_dir)
+        home = profile_dir
+    else:
+        model, provider, _base_url, env_vars = profile_hermes_settings()
+        home = _current_hermes_home()
     if not env_vars and not provider_needs_key(provider):
         return None
-    home = _current_hermes_home()
     epoch = read_key_store_epoch()
     cache_key = (epoch, home, model, provider, env_vars)
     with _provider_key_cache_lock:
         cached = _provider_key_cache
         if cached is not None and cached[0] == cache_key:
             return cached[1]
-    from voice_assistant.direct_tool_loop import resolve_hermes_provider_key
+    from voice_assistant.direct_tool_loop import (
+        DirectToolLoopError,
+        _store_credential_id,
+        resolve_hermes_provider_key,
+    )
 
-    key, _source = resolve_hermes_provider_key(provider, api_name=model)
+    try:
+        key, _source = resolve_hermes_provider_key(provider, api_name=model)
+    except DirectToolLoopError as exc:
+        message = str(exc).strip()
+        if "credential=" not in message and "config=" not in message:
+            credential = _store_credential_id(provider, model)
+            config_path = os.path.join(home, CONFIG_FILENAME)
+            raise DirectToolLoopError(
+                f"{message} (credential={credential} config={config_path})"
+            ) from exc
+        raise
     with _provider_key_cache_lock:
         _provider_key_cache = (cache_key, key)
     return key
@@ -1238,20 +1262,42 @@ def _get_daemon_session():
         return _daemon_http_session
 
 
-def provider_key_for_turn() -> Optional[str]:
-    """The key for the current profile's provider, from the Flask key store.
+def provider_key_for_turn(
+    personality_id: Optional[str] = None,
+    *,
+    profile_dir: Optional[str] = None,
+) -> Optional[str]:
+    """The key for this turn's profile provider, from the Flask key store.
 
-    The model and provider come from the profile's config.yaml, which the
-    backend writes at provision time. A provider that needs no key (the
-    on-device model) returns None instead of a key. A locked, empty or
-    mismatched store raises; the environment is not a fallback, and the value
-    is not logged.
+    The model and provider come from the personality profile's ``config.yaml``
+    (when ``personality_id`` or ``profile_dir`` is given, or when called inside
+    ``hermes_home_scope``). A provider that needs no key (the on-device model)
+    returns None instead of a key. A locked, empty or mismatched store raises
+    with ``credential=<id> config=<path>``; the environment is not a fallback,
+    and the value is not logged.
 
     The resolved key is cached for the current key-store ``keyEpoch`` and
-    profile route (model, provider, Hermes home) so warm turns do not repeat
-    the HTTP credential read every time.
+    profile route (model, provider, profile directory) so warm turns do not
+    repeat the HTTP credential read every time.
     """
-    return _cached_provider_key_for_current_profile()
+    resolved_dir = profile_dir
+    if resolved_dir is None and personality_id:
+        resolved_dir = profile_dir_for(personality_id)
+    return _cached_provider_key_for_current_profile(profile_dir=resolved_dir)
+
+
+def _call_provider_key_for_turn(personality_id: Optional[str] = None) -> Optional[str]:
+    """Invoke ``provider_key_for_turn`` with ``personality_id`` when supported."""
+    if not personality_id:
+        return provider_key_for_turn()
+    import inspect
+
+    sig = inspect.signature(provider_key_for_turn)
+    if "personality_id" in sig.parameters or any(
+        p.kind is inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+    ):
+        return provider_key_for_turn(personality_id=personality_id)
+    return provider_key_for_turn()
 
 
 def _provider_key_was_refused(payload: object) -> bool:
@@ -1445,7 +1491,7 @@ def stream_turn(
     raises so the voice node can retry through the established non-streaming
     path, including its subprocess fallback.
     """
-    provider_key_for_turn()
+    _call_provider_key_for_turn(personality_id)
     try:
         import requests
     except ImportError as exc:
@@ -1550,7 +1596,12 @@ def run_turn_subprocess(
     if cli_toolsets is None and toolsets != DEFAULT_DISABLED_TOOLSETS:
         cli_toolsets = toolsets
     cmd = build_command(text, chat_id, personality_id, cli_toolsets)
-    _model, _provider, _base_url, env_vars = profile_hermes_settings()
+    if personality_id:
+        _model, _provider, _base_url, env_vars = profile_hermes_settings(
+            profile_dir_for(personality_id)
+        )
+    else:
+        _model, _provider, _base_url, env_vars = profile_hermes_settings()
     try:
         result = subprocess.run(
             cmd,
@@ -1620,7 +1671,7 @@ def run_turn(
         "[PERF_TRACE] HERMES_CLIENT_START chat=%s elapsed_ms=0.00",
         chat_id,
     )
-    provider_key = provider_key_for_turn()
+    provider_key = _call_provider_key_for_turn(personality_id)
 
     # Try the warm daemon first — no filesystem binary/profile checks on this path.
     fallback_reason = "unreachable"
