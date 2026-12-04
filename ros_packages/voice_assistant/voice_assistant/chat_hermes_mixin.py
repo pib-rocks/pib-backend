@@ -21,7 +21,12 @@ from pib_hermes_config.channel import (
 from pib_hermes_config.retired_direct_text import legacy_direct_text_selected
 from provider_registry import PIB_CLOUD_API_NAME
 from voice_assistant.degraded_chat import MODE_UNLOCKED, refusal_sentence
-from voice_assistant.chat_turn import STATE_COMPLETED, STATE_RUNNING
+from voice_assistant.chat_turn import (
+    STATE_COMPLETED,
+    STATE_FAILED,
+    STATE_RUNNING,
+    sanitize_turn_error,
+)
 
 
 def _chat():
@@ -743,6 +748,9 @@ class ChatHermesMixin:
                 )
             else:
                 self.get_logger().error(f"chat could not be resolved chat={chat_id}")
+            self._emit_turn_state(
+                turn_id, STATE_FAILED, chat_id, reason="chat could not be resolved"
+            )
             goal_handle.abort()
             return _chat().Chat.Result()
         self.history_length = personality.message_history
@@ -972,6 +980,9 @@ class ChatHermesMixin:
             self.get_logger().error(
                 f"failed to send request to {turn_path} "
                 f"(chat={chat_id} model={api_name} provider_base_url={self._provider_base_url(api_name)}): {e}"
+            )
+            self._emit_turn_state(
+                turn_id, STATE_FAILED, chat_id, reason=sanitize_turn_error(e)
             )
             goal_handle.abort()
             return _chat().Chat.Result()
