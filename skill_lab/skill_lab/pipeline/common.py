@@ -33,17 +33,37 @@ class Progress:
         self.current = None
         self.frac = 0.0
         self.extra: dict = {}
+        # pib first: time paused while pib is busy is not slow progress, so it stays out of the time left
+        self.paused_s: dict[str, float] = {}
+        self.pause_t0: float | None = None
+        self.eta_given: tuple[str, float] | None = None   # (stage, seconds left) a stage worked out itself
 
-    def update(self, stage: str, frac: float, message: str = "", **extra) -> None:
+    def update(self, stage: str, frac: float, message: str = "", eta_s: float | None = None, **extra) -> None:
+        """`eta_s`: seconds left in this stage when the stage knows better than elapsed / fraction (a training
+        counts its steps); it stays until the next one, also while paused."""
+        now = time.time()
         if stage != self.current:
             self.current = stage
-            self.stage_t0[stage] = time.time()
+            self.stage_t0[stage] = now
+            self.eta_given = None
+        if "paused" in extra:                       # pibguard: paused=<reason> when it stops, paused=None after
+            if extra["paused"] and self.pause_t0 is None:
+                self.pause_t0 = now
+            elif not extra["paused"] and self.pause_t0 is not None:
+                self.paused_s[stage] = self.paused_s.get(stage, 0.0) + now - self.pause_t0
+                self.pause_t0 = None
+        if eta_s is not None:
+            self.eta_given = (stage, max(0.0, float(eta_s)))
         self.frac = frac
         off, w = self.offsets[stage]
         overall = max(0.0, min(1.0, off + w * max(0.0, min(1.0, frac))))
-        el = time.time() - self.t0
-        stage_el = time.time() - self.stage_t0[stage]
-        stage_eta = (stage_el / frac - stage_el) if frac > 0.02 else None
+        el = now - self.t0
+        stage_el = (now - self.stage_t0[stage] - self.paused_s.get(stage, 0.0)
+                    - (now - self.pause_t0 if self.pause_t0 is not None else 0.0))
+        if self.eta_given is not None and self.eta_given[0] == stage:
+            stage_eta = self.eta_given[1]
+        else:
+            stage_eta = (stage_el / frac - stage_el) if frac > 0.02 else None
         self.extra.update(extra)
         write_json(self.job_dir / "progress.json", {
             "stage": stage, "stage_label": self.stages[stage][0], "stage_fraction": round(frac, 4),

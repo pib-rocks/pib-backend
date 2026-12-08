@@ -787,6 +787,7 @@ def train(prog: common.Progress, data_dir: Path, recipe: dict, out_npz: Path, th
         os.replace(tmp, ckpt)
 
     run_t0 = time.time()
+    step0, el0 = step, active                      # where this run started (after a resume: the checkpoint)
     loss = torch.tensor(0.0)
     paused_s = 0.0
     while True:
@@ -828,7 +829,16 @@ def train(prog: common.Progress, data_dir: Path, recipe: dict, out_npz: Path, th
             msg = f"val loss {vl:.4f}, first-command error {vdeg:.2f} deg"
             if epochs:
                 msg = f"epoch {step / per_epoch:.1f} of {epochs:g}: " + msg
-            prog.update("train", step / total if epochs else el / budget, msg, curve=curve[-40:])
+            # Time left from training time only (pauses left out): the steps still to go at this run's own speed,
+            # so a pause or a resume from a checkpoint does not throw it off; a minutes cap can only shorten it.
+            el_now = active + (time.time() - run_t0)
+            if epochs:
+                left = (total - step) * (el_now - el0) / max(1, step - step0)
+                if budget:
+                    left = min(left, max(0.0, budget - el_now))
+            else:
+                left = max(0.0, budget - el_now)
+            prog.update("train", step / total if epochs else el / budget, msg, eta_s=left, curve=curve[-40:])
             last = mark
         if ckpt is not None and step % per_epoch == 0 and step < total:
             save_checkpoint(el)
@@ -849,7 +859,7 @@ def train(prog: common.Progress, data_dir: Path, recipe: dict, out_npz: Path, th
                    [m.weight.detach().numpy().copy() for m in lns], [m.bias.detach().numpy().copy() for m in lns],
                    x_mu, x_sd, y_mu, y_sd, int(net_cfg["chunk"]), act_dim, int(net_cfg["history_frames"]),
                    int(net_cfg["history_stride_ticks"]), info)
-    prog.update("train", 1.0, f"val loss {vl:.4f} after {step} steps", curve=curve[-40:])
+    prog.update("train", 1.0, f"val loss {vl:.4f} after {step} steps", eta_s=0.0, curve=curve[-40:])
     if ckpt is not None:
         ckpt.unlink(missing_ok=True)
     return info
