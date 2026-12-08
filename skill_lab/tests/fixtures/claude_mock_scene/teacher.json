@@ -1,0 +1,15 @@
+{
+  "skill": "mug_to_coaster",
+  "scene": "new",
+  "target": {"object": "mug", "place": "coaster"},
+  "steps": [
+    {"block": "look"},
+    {"block": "pick", "object": "mug", "grasp": "auto"},
+    {"block": "carry", "to": "coaster"},
+    {"block": "place", "to": "coaster"},
+    {"block": "release"},
+    {"block": "retreat"},
+    {"block": "ready"}
+  ],
+  "success": {"test": "on_place", "object": "mug", "place": "coaster"}
+}

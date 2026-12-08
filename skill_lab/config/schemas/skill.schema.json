@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "skill.schema.json",
+  "title": "skill.json: one skill folder's index",
+  "type": "object",
+  "required": ["id", "name", "status", "origin", "created_at"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{2,80}$"},
+    "name": {"type": "string"},
+    "status": {"type": "string"},
+    "origin": {"type": "string", "enum": ["built-in", "studio"]},
+    "created_at": {"type": "string"},
+    "updated_at": {"type": "string"},
+    "request": {"type": "object"},
+    "files": {"type": "object", "additionalProperties": {"type": ["string", "null"]}},
+    "scene": {"type": ["string", "null"]},
+    "version": {"type": ["string", "null"]},
+    "results": {"type": "object"},
+    "history": {"type": "array"}
+  }
+}

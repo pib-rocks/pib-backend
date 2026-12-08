@@ -1,0 +1,60 @@
+{
+  "template": "varied",
+  "label": "Full, varied objects + 1 correction round",
+  "description": "As Full, with objects up to 12 % wider or taller and 0.6-1.6 times as heavy as described (described scenes), then one correction round: the network runs 600 new layouts, the teacher takes over before the grasp, and the network is trained again with what the teacher did. Keeps whichever network passes more tests.",
+  "observation": "cube_cam",
+  "data": {
+    "layouts": 3000,
+    "seed0": 1000000,
+    "dart_fraction": 0.5,
+    "dart_sd_rad": [
+      0.003,
+      0.008
+    ],
+    "dart_decay": 0.9,
+    "keep_only_successes": true,
+    "min_ticks": 20,
+    "vary": {
+      "size": 0.12,
+      "mass": [
+        0.6,
+        1.6
+      ],
+      "friction": [
+        0.6,
+        1.4
+      ]
+    }
+  },
+  "network": {
+    "width": 1024,
+    "depth": 3,
+    "chunk": 10,
+    "history_frames": 8,
+    "history_stride_ticks": 5
+  },
+  "training": {
+    "minutes": 24,
+    "batch": 2048,
+    "lr": 0.001,
+    "weight_decay": 0.0001,
+    "huber_delta": 1.0,
+    "val_every_seed_mod": 20,
+    "val_seed_rest": 7
+  },
+  "tests": {
+    "layouts": 100,
+    "seed0": 200000,
+    "duration_s": 9.0,
+    "ensemble_k": 0.05
+  },
+  "corrections": {
+    "rounds": 1,
+    "layouts": 600,
+    "seed0": 3000000,
+    "takeover": [
+      0.1,
+      0.95
+    ]
+  }
+}

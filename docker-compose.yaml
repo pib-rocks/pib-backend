@@ -241,6 +241,93 @@ services:
       - rosbridge-ws
       - flask-app
 
+  # Skill Lab (Cerebra tab "Skill Lab"): Claude planning, MuJoCo twin, training, job queue.
+  skill-lab:
+    image: ${PIB_IMAGE_PREFIX:-ghcr.io/pib-rocks/pib-backend}-skill-lab:${PIB_IMAGE_TAG:-develop}
+    build:
+      context: .
+      dockerfile: ./skill_lab/Dockerfile
+    profiles:
+      - all
+      - skill_lab
+    networks:
+      - pib-network
+    environment:
+      - FLASK_API_BASE_URL=http://flask-app:5000
+      - PIB_ROBOT_VARIANT=${PIB_HARDWARE_VARIANT:-}
+      - SKILL_LAB__PATHS__DATA_DIR=/data/skill-lab
+      - SKILL_LAB__PATHS__ASSETS_DIR=/data/skill-lab/assets
+    volumes:
+      - /home/pib/app/data/skill-lab:/data/skill-lab
+      - /etc/pib_hardware_variant:/etc/pib_hardware_variant:ro
+    # Memory for trainings, without swap: a training that outgrows it is stopped inside this container and its job
+    # fails with a message, instead of pushing the whole machine into swap (21 Nov: a 7.7 GB peak froze the 7.4 GB
+    # Skill Lab VM for over 2 hours). Set SKILL_LAB_MEM_LIMIT in .env to change it.
+    mem_limit: ${SKILL_LAB_MEM_LIMIT:-5g}
+    memswap_limit: ${SKILL_LAB_MEM_LIMIT:-5g}
+    # pib first (8 Dec 2026): a low CPU weight against pib's containers (Docker's default is 1024) and a cap on
+    # the cores (3 of a Pi 5's 4 leaves one to ROS, the camera and the motors; the 5-CPU VM sets 4 in .env).
+    # The jobs inside also run at the lowest priority (skill_lab.pibguard). Set both from tools/pib_load_probe.sh.
+    cpu_shares: ${SKILL_LAB_CPU_SHARES:-128}
+    cpus: ${SKILL_LAB_CPUS:-3}
+    restart: always
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    depends_on:
+      - flask-app
+      - rosbridge-ws
+
+  # Runs trained skills: policy.onnx -> short JointTrajectory requests on /apply_joint_trajectory.
+  ros-skill-runner:
+    image: ${PIB_IMAGE_PREFIX:-ghcr.io/pib-rocks/pib-backend}-ros-skill-runner:${PIB_IMAGE_TAG:-develop}
+    build:
+      context: .
+      dockerfile: ./ros_packages/skill_runner/Dockerfile
+    command: ros2 launch skill_runner skill_runner.launch.py
+    profiles:
+      - all
+      - skill_lab
+    networks:
+      - pib-network
+    volumes:
+      - /home/pib/app/data/skill-lab:/data/skill-lab:ro
+    restart: always
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    depends_on:
+      - rosbridge-ws
+
+  # Guided object scan with the head camera (not started by default: `docker compose --profile object_scan up -d
+  # ros-object-scan`, then open http://<pib>:8095). Reads frames through the camera node's services only.
+  ros-object-scan:
+    image: ${PIB_IMAGE_PREFIX:-ghcr.io/pib-rocks/pib-backend}-ros-object-scan:${PIB_IMAGE_TAG:-develop}
+    build:
+      context: .
+      dockerfile: ./ros_packages/object_scan/Dockerfile
+    command: ros2 launch object_scan object_scan.launch.py
+    profiles:
+      - object_scan
+    networks:
+      - pib-network
+    ports:
+      - "8095:8095"
+    volumes:
+      - /home/pib/app/data/skill-lab/objects:/data/skill-lab/objects
+    # pib's compose contract: every service restarts (tests/infrastructure/test_compose_contract.py). Once started
+    # it comes back after a reboot; to remove it: docker compose --profile object_scan rm -sf ros-object-scan
+    restart: always
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   ros-voice-assistant:
     # Stable policy identity: keep identical to setup/voice_egress/allowlist.json.
     mac_address: "02:50:49:42:00:45"

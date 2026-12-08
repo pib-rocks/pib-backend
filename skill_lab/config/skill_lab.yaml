@@ -1,0 +1,313 @@
+# Skill Lab service configuration.
+#
+# Every value can be overridden without editing this file:
+#   - a second YAML file named by SKILL_LAB_CONFIG_OVERRIDE (merged on top of this one), or
+#   - one environment variable per value: SKILL_LAB__<SECTION>__<KEY>, e.g.
+#       SKILL_LAB__CLAUDE__MODEL=claude-opus-5-5
+#       SKILL_LAB__TWIN__TEST_LAYOUTS=10
+#     (values are parsed as YAML, so numbers, booleans and lists work).
+# The building blocks, scenes, built-in skills, prompts, schemas and the tab's texts live in the
+# files named under `files:` below; edit those to change what Claude may use or what the tab shows.
+
+service:
+  host: 0.0.0.0
+  port: 8090
+  # Cerebra's nginx forwards /api/skill-lab/ to this service with the prefix removed.
+  root_path: ""
+  cors_origins: []            # only needed when Cerebra's dev server runs on another origin
+  log_level: info
+
+files:
+  blocks: blocks.yaml
+  scenes: scenes.yaml
+  library: library.yaml
+  ui: ui.yaml
+  objects: objects.yaml
+  prompts_dir: prompts
+  schemas_dir: schemas
+  train_templates_dir: train_templates
+  docs_dir: docs
+
+paths:
+  # Persistent volume (docker compose mounts /home/pib/app/data/skill-lab here).
+  data_dir: /data/skill-lab
+  # Twin model (pib.xml, meshes) and the networks of the built-in skills. Not in git: installed
+  # by setup/installation_scripts/install_skill_lab_data.sh or copied by hand.
+  assets_dir: /data/skill-lab/assets
+  # Scratch space for the scene files the twin writes. Never inside the assets.
+  workspace_dir: /tmp/skill-lab
+  # Robot model the replay viewer draws. The twin's own meshes (served by this service from the MuJoCo
+  # model: logo, OAK-D Lite, the display with pib's eyes), or /api/robot-model for the Movement tab's CAD.
+  robot_model_url: /api/skill-lab/twin-model
+
+# The twin's own meshes for the viewer (skill_lab/twin_model.py), built once per model file.
+viewer_model:
+  dir: viewer-model
+  geom_groups: [1, 2]           # MuJoCo groups: 1 electronics (camera, display), 2 visual
+  shininess_to_gloss: 0.85      # roughness = 1 - this * MuJoCo shininess
+  prebuild_on_start: true
+
+robot:
+  # The pib version is detected, never asked. Sources in this order (see skill_lab/robot_version.py):
+  #   pib_api  what pib itself reports at GET /system/hardware-variant (the value Cerebra uses everywhere)
+  #   env      variant_env below
+  #   file     variant_file below (setup writes it; compose mounts it read-only)
+  variant_sources: [pib_api, env, file]
+  pib_api_env: FLASK_API_BASE_URL
+  pib_api_url: http://flask-app:5000
+  pib_api_path: /system/hardware-variant
+  pib_api_timeout_s: 1.5
+  # pib's own fallback answers: not a detection, so the next source is tried
+  pib_api_ignore_sources: [default, fallback]
+  variant_cache_s: 30
+  variant_env: PIB_ROBOT_VARIANT
+  variant_file: /etc/pib_hardware_variant
+  # Used when no source knows; the Studio says "not detected".
+  default_variant: pib5advanced
+  unsupported_message: The Skill Lab trains for pib advanced only so far
+  # The pib versions. `variants` are pib's hardware variant names; `servo_mode` is the twin's servo flaw model.
+  versions:
+    - id: advanced
+      label: pib advanced (Feetech)
+      variants: [pib5advanced, pib4advanced]
+      servo_mode: "0"
+      default: true
+    - id: edu
+      label: pib edu (PWM)
+      variants: [pib5edu, pib4edu]
+      servo_mode: "0"
+      supported: false
+    - id: museum
+      label: pib museum
+      variants: [pib5museum]
+      servo_mode: "0"
+      supported: false
+    - id: pro
+      label: pib pro (Robstride)
+      variants: []
+      servo_mode: "0"
+      supported: false
+
+claude:
+  enabled: true
+  # The key comes from Cerebra's key store (System > Keys), read through pib_api_client. The store finds keys by a
+  # model of pib's provider registry and returns that provider's key: pib's registry lists one Anthropic model
+  # (claude-sonnet-5-5), so this name only finds the Anthropic key. The model the Skill Lab calls is `model` below.
+  key_store_api_name: claude-sonnet-5-5
+  flask_api_base_url: http://flask-app:5000
+  # Development only: used when the key store cannot be reached.
+  key_env: ANTHROPIC_API_KEY
+  api_url: https://api.anthropic.com/v1/messages
+  anthropic_version: "2023-06-01"
+  # Claude Opus 5.5 since 8 Dec 2026 (Mazen); claude-sonnet-5-5 before.
+  model: claude-opus-5-5
+  max_tokens: 4096
+  # Empty: not sent. Claude Sonnet 5.5 refused it (HTTP 400 "`temperature` is deprecated for this model"); set a
+  # number only for a model that still takes one.
+  temperature: null
+  # Opus answers more slowly than Sonnet: a plan or a teacher program may take a few minutes.
+  timeout_s: 300
+  # Photos sent with the plan request (the request's own, then the object scan's views)
+  max_images: 4
+  # A reply that fails its JSON schema is sent back once with the errors.
+  format_retries: 1
+  # Parameter fixes after a failed teacher test (job 3), started automatically when auto_fix is on.
+  fix_rounds_max: 3
+  auto_fix: true
+
+# Photos added to a request in the Studio (from a file or a phone's camera)
+studio:
+  photos_max: 4
+  photo_max_bytes: 3000000
+
+# "Show pib the object": the guided object scan (ros_packages/object_scan) run inside this service.
+object_scan:
+  # rosbridge: pib's camera node (get_camera_image, get_depth_frame, get_scene) through runner.rosbridge_url
+  # synthetic: a rendered table and cube turned by script, for demos and machines without a camera
+  source: rosbridge
+  # an object_scan.yaml; empty = the package's own defaults
+  config: ""
+  # settings layered on top, e.g. {scan: {views: 6}}; the page in Cerebra names the saved folder, not a path
+  # inside the service's container
+  overrides:
+    texts:
+      done: "Done. Saved as {folder}."
+  # scans live in <data>/objects, where the ROS node writes too
+  dir: objects
+  max_missed_frames: 40
+  # a scan that is not done after this long is stopped, and the page says so
+  max_minutes: 15
+  # a 3D model file uploaded as an object (STL, OBJ, PLY, GLB, glTF, OFF): at most this many bytes
+  mesh_max_bytes: 50000000
+  too_long_text: "The scan ran longer than {minutes} minutes and was stopped. Start it again."
+
+twin:
+  # PIB_WORST servo model for twin runs: 0 measured ranges, 3 v2 ranges (see pibsim/realism.py).
+  servo_mode: "0"
+  record_fps: 30
+  # Teacher test (Studio step 3).
+  test_layouts: 5
+  test_seed0: 330000
+  test_pass_ratio: 0.8
+  # "Run in twin" from the Library.
+  run_seed0: 310000
+  # Replay files: decimals kept per value and the frames per second sent to the tab.
+  replay_decimals: 4
+  replay_fps: 30
+  # A quick try right after the plan (the plan card's small box): the teacher on the teacher test's first seed,
+  # or the described table with pib standing still when the plan stops. Not a test: the status stays.
+  preview_after_plan: true
+  preview_fps: 20
+  preview_still_s: 1.5
+
+training:
+  default_template: cube_table
+  # Worker processes for data generation and tests; "auto" = cores - 1 (at least 1).
+  workers: auto
+  # Torch threads for training; "auto" = all cores.
+  torch_threads: auto
+  # How a training holds its samples, for templates that do not say (a skill's train.json keeps what it trained
+  # with): "windowed" stores each tick once and builds a batch's 8-frame histories and 10-step targets when the
+  # batch is drawn (8 Dec 2026: the same samples, about 7.6 x less memory); "stored" keeps every sample whole.
+  loader: windowed
+  max_parallel_jobs: 1
+  # Pause training while a skill runs on the robot.
+  pause_when_robot_runs: true
+  # How often the job queue reads progress files (seconds).
+  poll_s: 2.0
+
+# pib first (8 Dec 2026): on pib's Raspberry Pi the Skill Lab only uses what pib's own software leaves free, and never
+# makes the motors, the camera or the 50 Hz skill runner stutter. The two limits below are defaults until
+# tools/pib_load_probe.sh has measured pib's own load on the real Pi; its --summary prints the values to put here.
+pib_guard:
+  # RAM the Skill Lab leaves free for pib: recording and training go on, and workers start, only while the
+  # machine's available memory (MemAvailable) stays above this.
+  ram_reserve_gb: 1.5
+  # pib's own CPU load (everything on the machine but the Skill Lab, % of all cores, 10 s average) above which
+  # recording, tests and training pause, at the next layout or batch. Plain CPU pressure (/proc/pressure/cpu) does
+  # not work as this limit while the Skill Lab runs: its idle-priority workers wait whenever pib is busy and
+  # count as pressure themselves. The probe records both.
+  pib_cpu_pause_pct: 50
+  # ... and go on again below this (default: 15 points under the pause).
+  pib_cpu_resume_pct: 35
+  enabled: true
+  # Recording, tests and training at the lowest priority: idle (SCHED_IDLE, nice 19 if not allowed; I/O idle
+  # class), nice (nice 19, I/O idle) or normal. Robot runs keep normal priority.
+  priority: idle
+  # RAM one demonstration or test worker uses (measured on the VM, 21 Nov: ~300 MB): the workers that fit beside pib.
+  worker_mb: 300
+  # How often the jobs look at pib (seconds), and the window of pib's CPU load (seconds).
+  check_s: 2.0
+  cpu_window_s: 10.0
+  # The Skill Lab's own CPU time, which is left out of pib's load: "cgroup" (the skill-lab container, on pib),
+  # "session" (the job's processes, for a machine without the container) or "auto".
+  own_cpu: auto
+  # Pause while a skill runs on pib (the Skill Lab's own robot runs, and runs ros-skill-runner reports on
+  # /skill_runner/status) and while pib's motors move (/joint_states: a joint moved more than motion_rad within
+  # motion_window_s, held for motion_hold_s). watch_robot: the service follows both through rosbridge.
+  pause_when_robot_runs: true
+  pause_when_motors_move: true
+  watch_robot: true
+  joint_states_topic: /joint_states
+  motion_rad: 0.02
+  motion_window_s: 0.5
+  motion_hold_s: 2.0
+  # clean: jobs pause themselves at the next layout or batch; sigstop: the job queue stops the training lane at
+  # once while a robot run goes (as before 8 Dec 2026).
+  pause_mode: clean
+  # The Queue's cooling hint from this CPU temperature (the Pi 5 starts to throttle at about 80-85 C).
+  hot_c: 80
+
+estimates:
+  benchmark_file: benchmark.json
+  # What every finished training measured (seconds per demonstration and per test with `workers` at once),
+  # for the next estimates on this machine (skill_lab/estimates.py).
+  speeds_file: speeds.json
+  # One demonstration with `workers` running at once takes this much longer than alone on one core, until the
+  # speed test or a training on this machine has measured it.
+  parallel_factor: 1.6             # the 4-core VM, 3 workers: mug demonstrations 4.2 s against ~2.5 s alone
+  # A test layout (the network runs its call budget: the longest demonstration + 1 s) against one demonstration.
+  test_ratio: 1.4
+  # Epoch budgets (8 Dec 2026): training samples one recorded layout gives (unusable layouts count as none), until
+  # a training in the scene has measured it; per scene id, or "default".
+  samples_per_layout:
+    default: 1000
+  # Seconds per training step until the speed test's training benchmark has run on this machine (the 4-core VM,
+  # 22 Nov: 7.1 epochs of ~2.1 M samples in 30 min with 2048-sample batches).
+  reference_s_per_step:
+    1024x3_b2048: 0.25
+    512x3_b1024: 0.07
+  # Batches per network in the speed test's training benchmark.
+  train_benchmark_batches: 300
+  # Laptop reference runs (8 cores), used until the benchmark on this machine has run.
+  reference_cores: 8
+  reference:
+    cube_table:
+      teacher_test_s_per_layout: 7.0
+      demos_per_core_min: 3.8      # camera sorting: 4,149 demonstrations, 37 min, 8 cores
+      train_minutes: 24
+      test_s_per_layout_core: 7.5   # 300 layouts in 280 s on 8 cores
+    hand_over_cube:
+      teacher_test_s_per_layout: 14.0
+      demos_per_core_min: 10.3      # pass the cube: 4,954 in 60 min, 8 cores
+      train_minutes: 45
+      test_s_per_layout_core: 15.0
+    cup_coaster:                    # rough until the speed test measures them (the teacher's corrections take ~16 s)
+      teacher_test_s_per_layout: 20.0
+      demos_per_core_min: 2.0
+      train_minutes: 24
+      test_s_per_layout_core: 22.0
+    pour_glass:                     # beads: the slowest physics (~26 s per demonstration)
+      teacher_test_s_per_layout: 40.0
+      demos_per_core_min: 1.0
+      train_minutes: 24
+      test_s_per_layout_core: 45.0
+    jenga_tower:                    # up to six pushes of ~10 s per game
+      teacher_test_s_per_layout: 60.0
+      demos_per_core_min: 0.8
+      train_minutes: 24
+      test_s_per_layout_core: 70.0
+    drinks_right_pour:              # the drinks chain (beads: slow physics; the teachers take up to 24, 21, 17 s)
+      teacher_test_s_per_layout: 40.0
+      demos_per_core_min: 0.9
+      train_minutes: 24
+      test_s_per_layout_core: 45.0
+    drinks_left_pour:
+      teacher_test_s_per_layout: 40.0
+      demos_per_core_min: 0.9
+      train_minutes: 24
+      test_s_per_layout_core: 45.0
+    drinks_stir:                    # up to 80 beads in the glass in the hand (CG solver)
+      teacher_test_s_per_layout: 45.0
+      demos_per_core_min: 0.8
+      train_minutes: 24
+      test_s_per_layout_core: 50.0
+    generic:                        # scenes described in words, until the speed test or the skill's teacher test
+      teacher_test_s_per_layout: 3.0  # has measured them (mug to coaster on the 4-core VM, 20 Nov: a median 4.2 s
+      demos_per_core_min: 12.0      # per demonstration with 3 workers at once; the cube alone: 1.8 s)
+      train_minutes: 24
+      test_s_per_layout_core: 7.0     # 100 tests in 3.9 min with 3 workers
+
+runner:
+  # How "Run on pib" reaches the ROS skill runner (std_msgs/String JSON on both topics).
+  rosbridge_url: ws://rosbridge-ws:9090
+  command_topic: /skill_runner/command
+  status_topic: /skill_runner/status
+  # Where the runner finds a skill's files (the same volume, mounted read-only in ros-skill-runner).
+  skills_dir_in_runner: /data/skill-lab/skills
+  dry_run_default: true
+  # Without motors (VirtualBox) only a dry run is offered.
+  allow_motion_variants: [pib5advanced, pib4advanced]
+  # The network inputs pib's skill runner can build (ros_packages/skill_runner/core.py frame()). Skills whose
+  # network needs others (e.g. hand_over_cam: both arms) are not offered on pib until the runner has them.
+  # objects_cam (described scenes) has cube_cam's frame; it runs once per segment (object, place).
+  observations: [cube_cam, objects_cam]
+  # Waiting for the runner: an answer within answer_timeout_s, the end within the run's seconds + result_margin_s.
+  answer_timeout_s: 10
+  result_margin_s: 45
+  not_offered_text: "Not on pib yet: this skill runs in the twin only."
+  anywhere_text: "Not on pib yet: its pads move to new spots, and pib's camera does not find pads yet (the twin knows where they are)."
+  observation_text: "Not on pib yet: pib's skill runner feeds {supported} networks (one arm); this one is {observation}."
+
+jobs:
+  keep_logs: 50

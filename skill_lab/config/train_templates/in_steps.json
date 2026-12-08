@@ -1,0 +1,54 @@
+{
+  "template": "in_steps",
+  "label": "Full, in steps (stops early when it passes)",
+  "description": "Up to the Full recipe's 3000 layouts in three steps (500, 1500, 3000; the network trained 8, 16, 24 minutes). After the first two steps a quick test on 30 new layouts: at 90 % or better the training stops there and runs the full tests. Easy skills finish in about a third of the time; hard ones take about 20 minutes longer than Full.",
+  "observation": "cube_cam",
+  "data": {
+    "layouts": 3000,
+    "seed0": 1000000,
+    "dart_fraction": 0.5,
+    "dart_sd_rad": [
+      0.003,
+      0.008
+    ],
+    "dart_decay": 0.9,
+    "keep_only_successes": true,
+    "min_ticks": 20
+  },
+  "network": {
+    "width": 1024,
+    "depth": 3,
+    "chunk": 10,
+    "history_frames": 8,
+    "history_stride_ticks": 5
+  },
+  "training": {
+    "minutes": 24,
+    "batch": 2048,
+    "lr": 0.001,
+    "weight_decay": 0.0001,
+    "huber_delta": 1.0,
+    "val_every_seed_mod": 20,
+    "val_seed_rest": 7
+  },
+  "tests": {
+    "layouts": 100,
+    "seed0": 200000,
+    "duration_s": 9.0,
+    "ensemble_k": 0.05
+  },
+  "steps": {
+    "layouts": [
+      500,
+      1500,
+      3000
+    ],
+    "minutes": [
+      8,
+      16,
+      24
+    ],
+    "quick_tests": 30,
+    "pass_rate": 0.9
+  }
+}

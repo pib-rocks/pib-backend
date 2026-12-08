@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "train.schema.json",
+  "title": "train.json: the fixed training recipe of one skill (copied from a template, edited by people only)",
+  "type": "object",
+  "required": [
+    "template",
+    "data",
+    "network",
+    "training",
+    "tests"
+  ],
+  "properties": {
+    "template": {
+      "type": "string"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "layouts",
+        "seed0",
+        "dart_fraction"
+      ],
+      "properties": {
+        "vary": {
+          "type": "object",
+          "description": "described scenes: objects drawn per layout around their described size, mass and friction",
+          "properties": {
+            "size": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.3
+            },
+            "mass": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "friction": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          }
+        }
+      }
+    },
+    "network": {
+      "type": "object",
+      "required": [
+        "width",
+        "depth",
+        "chunk"
+      ]
+    },
+    "training": {
+      "type": "object",
+      "required": [
+        "minutes",
+        "batch",
+        "lr"
+      ]
+    },
+    "tests": {
+      "type": "object",
+      "required": [
+        "layouts",
+        "seed0"
+      ]
+    },
+    "corrections": {
+      "type": "object",
+      "description": "correction rounds (described scenes): the network runs new layouts, the teacher takes over before the grasp, the network is trained again",
+      "required": [
+        "rounds",
+        "layouts"
+      ],
+      "properties": {
+        "rounds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "layouts": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "seed0": {
+          "type": "integer"
+        },
+        "takeover": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      }
+    },
+    "steps": {
+      "type": "object",
+      "description": "training in steps: record up to each step's layouts, train, quick-test; stop at the first step that passes",
+      "required": [
+        "layouts"
+      ],
+      "properties": {
+        "layouts": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "minItems": 2
+        },
+        "minutes": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "quick_tests": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "pass_rate": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    }
+  }
+}

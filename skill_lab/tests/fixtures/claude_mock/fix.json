@@ -1,0 +1,5 @@
+{
+  "diagnosis": "The failing layout released the cube 12 mm off centre: the pinch lets the cube turn on the way, so the release is measured too early. Lowering more slowly gives the arm time to settle before the hand opens.",
+  "changes": [{"step": 4, "param": "speed", "value": 0.7, "why": "slower lowering, less sway at the release"}],
+  "give_up": false
+}

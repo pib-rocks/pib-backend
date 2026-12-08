@@ -1,0 +1,108 @@
+# Built-in skills: the networks trained on the laptop (3-13 Nov 2026), shown in the Library tab.
+#
+#   network:   file in <assets_dir>/networks (an npz from pibsim/policy_big.py). It is exported once to
+#              policy.onnx + policy.json in the skill's folder when the service starts.
+#   twin:      how "Run in twin" runs it: adapter (skill_lab/twin_adapters.py), servo_mode (PIB_WORST)
+#              and seconds per call. No `twin` = not wired into the tab yet.
+#   robot:     whether "Run on pib" is offered (always a dry run until the joint mapping is measured).
+#   results:   held-out test results from the project notes (shown on the card).
+#   video:     a file in <assets_dir>/videos, if it is there.
+
+skills:
+  - id: sort-cubes-camera
+    name: Sort cubes by colour
+    description: >-
+      Palm-down pinch, one cube at a time onto the pad of its colour, seeing only what the simulated
+      OAK-D Lite reports and the joints as the Feetech servos read them.
+    scene: cube_table
+    version: advanced
+    observation: cube_cam
+    network: sort_cam_student.npz
+    trained: "2026-11-04"
+    twin:
+      adapter: sort_cam
+      servo_mode: "0"
+      call_seconds: 9.0
+      max_calls: 5
+    robot: {offered: true}
+    results:
+      - {label: Fully sorted, value: "292/300 (97.3 %)", note: "95 % interval 94.8-98.6 %, measured servo flaws"}
+      - {label: Scripted teacher, value: "293/300 (97.7 %)", note: true cube positions}
+      - {label: Same script on the camera, value: "279/300 (93.0 %)"}
+    video: pib_camera_sorting.mp4
+
+  - id: sort-cubes-worst
+    name: Sort cubes, worst-case servos
+    description: >-
+      The same task trained and tested with every Feetech flaw at its worst (0.6 deg backlash,
+      0.9 deg deadband, +-0.9 deg offsets, 40 ms latency).
+    scene: cube_table
+    version: advanced
+    observation: cube_cam
+    network: sort_worst.npz
+    trained: "2026-11-04"
+    twin:
+      adapter: sort_cam
+      servo_mode: "1"
+      call_seconds: 9.0
+      max_calls: 5
+    robot: {offered: true}
+    results:
+      - {label: Fully sorted, value: "82.0 %", note: 300 new layouts at the worst servo corner}
+      - {label: Scripted teacher, value: "89.0 %"}
+      - {label: Same script on the camera, value: "70.0 %"}
+    video: pib_worst_case.mp4
+
+  - id: pass-the-cube
+    name: Pass the cube
+    description: >-
+      Right hand picks the cube palm-down, the left hand takes it upright from the front-left (ACT's
+      Transfer Cube on pib), through the head camera with both arms' Feetech flaws.
+    scene: hand_over_cube
+    version: advanced
+    observation: hand_over_cam
+    network: transfer_student.npz
+    trained: "2026-11-04"
+    twin:
+      adapter: hand_over_cam
+      servo_mode: "0"
+      call_seconds: 15.0
+    robot: {offered: false}
+    results:
+      - {label: Passed to the left hand, value: "233/300 (77.7 %)", note: "95 % interval 72.6-82.0 %"}
+      - {label: Scripted teacher, value: "266/300 (88.7 %)"}
+    video: pib_pass_the_cube.mp4
+
+  - id: drinks-chain-v2
+    name: Two drinks and a stir
+    description: >-
+      Right-hand pour, left-hand pour on top, stir: three networks back to back on servo model v2
+      (current readings, wider flaws). Networks on the laptop.
+    scene: drinks
+    version: advanced
+    trained: "2026-11-11"
+    robot: {offered: false}
+    results:
+      - {label: First look per step, value: "7, 7 and 5 of 10", note: v2 ranges; stage 5 tests waiting}
+      - {label: Full chains, value: "3 of 10"}
+    video: pib_drinks_v2.mp4
+
+  - id: cup-to-coaster
+    name: Cup to coaster
+    description: Thumb-opposed grip on a cup it never saw, set on the coaster. Network on the laptop.
+    scene: null
+    version: advanced
+    trained: "2026-11-05"
+    robot: {offered: false}
+    results:
+      - {label: Worst-case servos, value: "69.0 %", note: 300 new setups}
+
+  - id: jenga
+    name: Jenga
+    description: Pointing finger pushes loose blocks out. Beyond these servos at their worst. Network on the laptop.
+    scene: jenga
+    version: advanced
+    trained: "2026-11-05"
+    robot: {offered: false}
+    results:
+      - {label: Worst-case servos, value: "0.20 blocks per game", note: 28 of 30 towers left standing}

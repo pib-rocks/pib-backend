@@ -1,0 +1,84 @@
+# Object scan settings. Every number and text the scan uses is here; the program's own defaults are the same.
+# scan:     the guided steps (views to capture, how still is still, how much counts as a move, noise spots)
+# segment:  what counts as the object (height above the table, minimum size, flying-pixel filter)
+# measure:  how sizes are read (top-face band, extent percentiles, box / cylinder rules)
+# output:   where the scan folders go
+# mesh:     the scanned surface: pixel step (0 = automatic), largest depth jump inside the surface,
+#           depth smoothing, and the turn search step used to put the views together
+# camera:   frames per second, and on pib the camera node's services
+# texts:    what the page says at each step
+scan:
+  views: 8
+  still_s: 1.0
+  still_mm: 4
+  still_area: 0.08
+  still_deg: 3
+  move_mm: 10
+  turn_deg: 15
+  boxy_fill: 0.97
+  area_change: 0.25
+  stable_frames: 5
+  table_min_inliers: 0.45
+  plane_angle_deg: 1.0
+  plane_shift_mm: 3
+  plane_thresh_m: 0.006
+  ransac_iters: 150
+  noise_spots:
+  - left
+  - middle
+  - right
+  noise_frames: 20
+segment:
+  min_height_m: 0.006
+  max_height_m: 0.45
+  min_pixels: 400
+  min_points: 200
+  erode_iters: 0
+  edge_tol_mm: 8
+  edge_tol_frac: 0.015
+  depth_lo_mm: 150
+  depth_hi_mm: 3000
+measure:
+  height_percentile: 98
+  top_band_m: 0.006
+  extent_percentiles:
+  - 1
+  - 99
+  box_fill_min: 0.97
+  cylinder_rms_max: 0.04
+output:
+  dir: object_scans
+  default_name: object
+mesh:
+  enabled: true
+  stride: 0
+  auto_stride_px: 15000
+  max_jump_m: 0.012
+  median_px: 5
+  align_step_deg: 30
+texts:
+  table: Clear the table in front of the camera and keep your hands out of view.
+  no_table: 'No table in view yet: point the camera at the table, 30-80 cm away.'
+  table_not_clear: 'Something stands on the table: clear it first.'
+  table_found: 'Table found: camera {height_cm} cm above it, tilted {tilt} deg.'
+  place: Put the object in the middle of the table and let go.
+  no_object: 'No object yet: put it in the middle of the table.'
+  edge: 'The object touches the edge of the picture: move it towards the middle.'
+  captured: View {k} of {n} saved.
+  turn: Turn the object by about 45 deg, then let go (view {k} of {n}).
+  noise: Move the object to the {spot} of the table and let go ({k} of {n}).
+  noise_hold: 'Hold on: measuring how much the numbers scatter while nothing moves...'
+  noise_moved: 'It moved while measuring: let go and keep your hands out of view.'
+  save: Saving the scan...
+  done: Done. Files are in {path}.
+camera:
+  fps: 8
+  services:
+    image: get_camera_image
+    depth: get_depth_frame
+    scene: get_scene
+  timeout_s: 2.0
+  fallback_hfov_deg: 69.0
+web:
+  host: 127.0.0.1
+  port: 8095

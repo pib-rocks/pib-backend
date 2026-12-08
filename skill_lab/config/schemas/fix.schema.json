@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "fix.schema.json",
+  "title": "Parameter fix after a failed teacher test (Claude job 3): parameters only, no new steps",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["diagnosis", "changes"],
+  "properties": {
+    "diagnosis": {"type": "string", "maxLength": 600},
+    "changes": {
+      "type": "array", "minItems": 0, "maxItems": 6,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["step", "param", "value", "why"],
+        "properties": {
+          "step": {"type": "integer", "minimum": 1, "description": "1-based step number"},
+          "param": {"type": "string"},
+          "value": {"type": ["number", "string", "boolean", "null"]},
+          "why": {"type": "string", "maxLength": 300}
+        }
+      }
+    },
+    "give_up": {"type": "boolean", "description": "true when no parameter change can fix it"}
+  }
+}

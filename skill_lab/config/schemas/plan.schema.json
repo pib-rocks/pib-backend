@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "plan.schema.json",
+  "title": "Skill plan (Claude job 1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "feasible",
+    "feasibility_note",
+    "scene",
+    "reuses",
+    "phases",
+    "network_sees",
+    "randomize",
+    "success_test",
+    "estimates_h",
+    "risks"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 60
+    },
+    "feasible": {
+      "type": "string",
+      "enum": [
+        "yes",
+        "with changes",
+        "no"
+      ]
+    },
+    "feasibility_note": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 900
+    },
+    "scene": {
+      "type": "string",
+      "description": "a scene id from the list, or \"new\" when new_scene describes the table"
+    },
+    "objects": {
+      "type": "string",
+      "maxLength": 300
+    },
+    "version": {
+      "type": "string",
+      "maxLength": 40
+    },
+    "reuses": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 200
+      },
+      "maxItems": 16
+    },
+    "phases": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 12,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "teacher_does",
+          "privileged",
+          "check"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "teacher_does": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "privileged": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "check": {
+            "type": "string",
+            "maxLength": 400
+          }
+        }
+      }
+    },
+    "network_sees": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 200
+      },
+      "minItems": 1,
+      "maxItems": 12
+    },
+    "randomize": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 200
+      },
+      "maxItems": 12
+    },
+    "success_test": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "estimates_h": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "teacher",
+        "data",
+        "training",
+        "tests"
+      ],
+      "properties": {
+        "teacher": {
+          "type": "number",
+          "minimum": 0
+        },
+        "data": {
+          "type": "number",
+          "minimum": 0
+        },
+        "training": {
+          "type": "number",
+          "minimum": 0
+        },
+        "tests": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "risks": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 400
+      },
+      "maxItems": 8
+    },
+    "needs_new_blocks": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 200
+      },
+      "maxItems": 6
+    },
+    "new_scene": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "only when no listed scene has the request's objects: the table described as in scene.schema.json (checked by the service)"
+    }
+  }
+}

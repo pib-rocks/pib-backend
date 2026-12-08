@@ -1,0 +1,42 @@
+{
+  "template": "dice_table_v2",
+  "label": "Dice table (three dice per layout), 7 epochs",
+  "description": "For sorting the three foam dice, as \"Dice table\" but trained for 7 epochs instead of 30 minutes, so that it makes the same network on any machine (the 4-core VM reached 7.1 epochs in 30 minutes on 22 Nov; a Raspberry Pi 5 would reach only 1.5-2.7). Samples built per batch (windowed loader), a checkpoint after every epoch. 1500 layouts, 100 test layouts.",
+  "observation": "objects_cam",
+  "data": {
+    "layouts": 1500,
+    "seed0": 1000000,
+    "dart_fraction": 0.5,
+    "dart_sd_rad": [
+      0.003,
+      0.008
+    ],
+    "dart_decay": 0.9,
+    "keep_only_successes": true,
+    "min_ticks": 20
+  },
+  "network": {
+    "width": 1024,
+    "depth": 3,
+    "chunk": 10,
+    "history_frames": 8,
+    "history_stride_ticks": 5
+  },
+  "training": {
+    "epochs": 7,
+    "minutes": null,
+    "loader": "windowed",
+    "batch": 2048,
+    "lr": 0.001,
+    "weight_decay": 0.0001,
+    "huber_delta": 1.0,
+    "val_every_seed_mod": 20,
+    "val_seed_rest": 7
+  },
+  "tests": {
+    "layouts": 100,
+    "seed0": 200000,
+    "duration_s": 9.0,
+    "ensemble_k": 0.05
+  }
+}

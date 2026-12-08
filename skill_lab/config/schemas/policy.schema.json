@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "policy.schema.json",
+  "title": "policy.json: how to feed policy.onnx and use its output (read by the twin and the ROS runner)",
+  "type": "object",
+  "required": ["format", "file", "sha256", "input", "output", "control_hz", "observation"],
+  "properties": {
+    "format": {"const": "onnx"},
+    "file": {"type": "string"},
+    "sha256": {"type": "string"},
+    "opset": {"type": "integer"},
+    "observation": {"type": "string"},
+    "input": {"type": "object", "required": ["name", "size", "frame", "history_frames", "history_stride_ticks"]},
+    "output": {"type": "object", "required": ["name", "chunk", "act_dim"]},
+    "control_hz": {"type": "number"},
+    "ensemble_k": {"type": "number"},
+    "arm_joints": {"type": "array", "items": {"type": "string"}},
+    "hand": {"type": "object"},
+    "source": {"type": "object"}
+  }
+}

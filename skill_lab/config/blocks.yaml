@@ -1,0 +1,312 @@
+# Building blocks a teacher program (teacher.json) may use.
+#
+# Claude sees this file (ids, descriptions, parameters and ranges) and may only write steps made of
+# these blocks. The interpreter (skill_lab/interpreter.py) checks every step against it before
+# anything runs, and calls the block's Python function (`impl`) in the MuJoCo twin.
+#
+#   impl: module:function, the tested code that runs the block in the scenes.yaml scenes it lists.
+#   impl_generic: module:function that runs it in every scene described in words (scene_spec.py).
+#         Blocks with neither for the program's scene are flagged "needs a developer" in the tab.
+#   params: type is one of number, integer, enum, object, place, boolean. `object` and `place`
+#           values must name something in the program's scene (scenes.yaml).
+#   group: grasps / moves / perception / trained (the tab groups the catalogue by this).
+#
+# To add a block: write the function, add an entry here, add a test in tests/test_blocks.py.
+
+groups:
+  - {id: grasps, label: Grasps}
+  - {id: moves, label: Moves}
+  - {id: perception, label: Perception}
+  - {id: trained, label: From trained skills}
+
+# Grasp types a grasp/pick step can ask for (shown in the tab as the "Grasps" group).
+grasp_types:
+  pinch:
+    label: Palm-down pinch
+    description: >-
+      Thumb pre-opposed, index and middle on the far face, from above. Objects 3-6.5 cm across and 3-14 cm
+      tall (cubes, blocks, short bottles, balls), held near their top; boxes up to 8 cm across (the 7.3 cm
+      foam dice) when the side grip does not fit.
+    scenes: [cube_table, hand_over_cube]
+    generic: true
+  power:
+    label: Power grip
+    description: >-
+      Whole hand around an upright cup, glass, bottle or tall box from the side, 7.5 cm above its bottom.
+      Objects 4.5-8 cm across and at least 10 cm tall.
+    scenes: []
+    generic: true
+  thumb_opposed:
+    label: Thumb-opposed grip
+    description: Thumb opposition contracted onto a cup, fingers wrapping.
+    scenes: []
+  pointing:
+    label: Pointing finger
+    description: Index finger stretched, used for pushing.
+    scenes: []
+
+blocks:
+  look:
+    group: perception
+    label: Look
+    description: Move the arm out of the head camera's view and let the camera average a few frames.
+    impl: skill_lab.blocks_cube:look
+    impl_generic: skill_lab.blocks_generic:look
+    scenes: [cube_table]
+    params:
+      frames: {type: integer, min: 1, max: 20, default: 5, description: camera frames to average}
+
+  reach:
+    group: moves
+    label: Reach
+    description: >-
+      Hand above the object (pinch) or beside it (power grip), at a safe height, turned so the grasp fits
+      the object.
+    impl: skill_lab.blocks_cube:reach
+    impl_generic: skill_lab.blocks_generic:reach
+    scenes: [cube_table]
+    params:
+      arm: {type: enum, values: [right], default: right}
+      object: {type: object, description: the object to reach}
+      grasp: {type: enum, values: [auto, pinch, power], default: auto, description: the grasp the hand prepares for; auto takes the one that fits}
+      height_cm: {type: number, min: 6, max: 16, default: 11, unit: cm, description: height above the grasp point}
+      turn_deg: {type: number, min: -60, max: 60, default: null, unit: deg, description: hand heading; null lets the IK pick a reachable one}
+      speed: {type: number, min: 0.5, max: 1.5, default: 1.0}
+
+  grasp:
+    group: grasps
+    label: Grasp
+    description: Come down onto the object reached before and close the hand with the given grasp type.
+    impl: skill_lab.blocks_cube:grasp
+    impl_generic: skill_lab.blocks_generic:grasp
+    scenes: [cube_table]
+    params:
+      arm: {type: enum, values: [right], default: right}
+      grasp: {type: enum, values: [auto, pinch, power, thumb_opposed, pointing], default: auto, description: auto takes the grasp that fits the object}
+      object: {type: object}
+      close: {type: number, min: 0.5, max: 1.0, default: 1.0, description: how far the fingers close (1 = fully)}
+      speed: {type: number, min: 0.5, max: 1.5, default: 1.0}
+
+  lift:
+    group: moves
+    label: Lift
+    description: Lift the held object straight up and check it stays in the hand.
+    impl: skill_lab.blocks_cube:lift
+    impl_generic: skill_lab.blocks_generic:lift
+    scenes: [cube_table]
+    params:
+      arm: {type: enum, values: [right], default: right}
+      height_cm: {type: number, min: 3, max: 16, default: 11, unit: cm}
+      slip_mm: {type: number, min: 2, max: 30, default: 10, unit: mm, description: largest allowed shift of the object in the hand}
+      speed: {type: number, min: 0.5, max: 1.5, default: 1.0}
+
+  carry:
+    group: moves
+    label: Carry
+    description: Carry the held object to above a place, keeping where it sits in the hand.
+    impl: skill_lab.blocks_cube:carry
+    impl_generic: skill_lab.blocks_generic:carry
+    scenes: [cube_table]
+    params:
+      arm: {type: enum, values: [right], default: right}
+      to: {type: place, description: where the object goes}
+      height_cm: {type: number, min: 6, max: 16, default: 11, unit: cm}
+      speed: {type: number, min: 0.5, max: 1.5, default: 1.0}
+
+  place:
+    group: moves
+    label: Place
+    description: Lower the held object onto the place it was carried to.
+    impl: skill_lab.blocks_cube:place
+    impl_generic: skill_lab.blocks_generic:place
+    scenes: [cube_table]
+    params:
+      arm: {type: enum, values: [right], default: right}
+      to: {type: place}
+      clearance_mm: {type: number, min: 0, max: 20, default: 6, unit: mm, description: gap left under the object before opening}
+      speed: {type: number, min: 0.5, max: 1.5, default: 1.0}
+
+  release:
+    group: moves
+    label: Release
+    description: Open the hand.
+    impl: skill_lab.blocks_cube:release
+    impl_generic: skill_lab.blocks_generic:release
+    scenes: [cube_table]
+    params:
+      arm: {type: enum, values: [right], default: right}
+      speed: {type: number, min: 0.5, max: 1.5, default: 1.0}
+
+  retreat:
+    group: moves
+    label: Retreat
+    description: Move the hand straight up, away from what it just touched.
+    impl: skill_lab.blocks_cube:retreat
+    impl_generic: skill_lab.blocks_generic:retreat
+    scenes: [cube_table]
+    params:
+      arm: {type: enum, values: [right], default: right}
+      height_cm: {type: number, min: 2, max: 16, default: 11, unit: cm}
+      speed: {type: number, min: 0.5, max: 1.5, default: 1.0}
+
+  hold:
+    group: moves
+    label: Hold
+    description: Keep the arm still for a while (the hand keeps what it holds).
+    impl: skill_lab.blocks_cube:hold
+    impl_generic: skill_lab.blocks_generic:hold
+    scenes: [cube_table, hand_over_cube]
+    params:
+      arm: {type: enum, values: [right, left], default: right}
+      seconds: {type: number, min: 0.1, max: 10, default: 1.0, unit: s}
+
+  ready:
+    group: moves
+    label: Back to ready
+    description: Both arms back to the ready pose every demonstration starts from.
+    impl: skill_lab.blocks_cube:ready
+    impl_generic: skill_lab.blocks_generic:ready
+    scenes: [cube_table]
+    params:
+      speed: {type: number, min: 0.5, max: 1.5, default: 1.0}
+
+  pick:
+    group: moves
+    label: Pick
+    description: Reach, grasp and lift in one step (the cube-sorting teacher's pick).
+    impl: skill_lab.blocks_cube:pick
+    impl_generic: skill_lab.blocks_generic:pick
+    scenes: [cube_table]
+    params:
+      arm: {type: enum, values: [right], default: right}
+      grasp: {type: enum, values: [auto, pinch, power, thumb_opposed, pointing], default: auto, description: auto takes the grasp that fits the object}
+      object: {type: object}
+      turn_deg: {type: number, min: -60, max: 60, default: null, unit: deg}
+      lift_cm: {type: number, min: 3, max: 16, default: 11, unit: cm}
+      speed: {type: number, min: 0.5, max: 1.5, default: 1.0}
+
+  push:
+    group: moves
+    label: Push
+    description: >-
+      Slide an object across the table with the open hand, held like the side grasp: the palm pushes
+      toward pib's left (about -20 to +45 degrees; pib's arm cannot turn the palm further forward), the
+      back of the hand toward its right. Never straight away from or toward pib. Onto a pad or coaster
+      (`to`), or by `distance_cm` in `direction_deg` (0 = toward pib's left, 180 = toward its right,
+      -90 = away from pib, 90 = toward pib). Up to `strokes` strokes, re-aimed in between.
+    impl_generic: skill_lab.blocks_generic:push
+    params:
+      arm: {type: enum, values: [right], default: right}
+      object: {type: object}
+      to: {type: place, default: null, description: a pad or coaster to push the object onto (or null and a direction)}
+      direction_deg: {type: number, min: -180, max: 180, default: 0, unit: deg}
+      distance_cm: {type: number, min: 2, max: 25, default: 10, unit: cm}
+      strokes: {type: integer, min: 1, max: 4, default: 3}
+      speed: {type: number, min: 0.5, max: 1.5, default: 1.0}
+
+  turn_over:
+    group: moves
+    label: Turn over
+    description: >-
+      Turn the held object upside down and set it down on the table where it was turned (side grasp only:
+      a cup, bottle or tall box held with the power grip). pib has one wrist axis, so the turn happens at
+      one of the few hand poses on the right of the table where the full 180 degrees fit in the joints'
+      ranges; the block finds one. Follow it with `ready` (the hand is already open and back upright).
+      Measured in the twin: bottles and tall cups (about 15 cm and taller) turn over on about 2 of 3
+      layouts; shorter cups cannot be set down low enough and fall over.
+    impl_generic: skill_lab.blocks_generic:turn_over
+    params:
+      arm: {type: enum, values: [right], default: right}
+      clearance_mm: {type: number, min: 0, max: 20, default: 6, unit: mm, description: gap left under the object before opening}
+      speed: {type: number, min: 0.5, max: 1.5, default: 1.0}
+
+  hand_over:
+    group: trained
+    label: Hand over
+    description: >-
+      The pass-the-cube teacher: right hand picks the cube palm-down turned 45 degrees, carries it to
+      the hand-over point in front of the chest, the left hand takes it upright from the front-left,
+      the right hand lets go and moves away. Runs in its own scene.
+    impl: skill_lab.blocks_handover:hand_over
+    scenes: [hand_over_cube]
+    params:
+      object: {type: object}
+      handover_dz_cm: {type: number, min: -3, max: 3, default: 0, unit: cm, description: hand-over point shift up (+) or down}
+      retry: {type: boolean, default: true, description: re-grasp once if the left hand missed}
+
+  cup_to_coaster:
+    group: trained
+    label: Cup to coaster
+    description: >-
+      The cup-to-coaster teacher: side grasp of the cup with corrections before the grasp (the servos stop
+      1-3 cm short), carry, correct just above the coaster, set the cup down, back to ready. Its own scene.
+    impl: skill_lab.legacy_scenes:cup_to_coaster
+    scenes: [cup_coaster]
+    params:
+      object: {type: object}
+      corrections: {type: integer, min: 0, max: 6, default: 4, description: correction steps before the grasp and before setting down}
+      speed: {type: number, min: 0.5, max: 1.5, default: 1.0}
+
+  pour:
+    group: trained
+    label: Pour
+    description: >-
+      The pour teacher: side grasp of the jug, carry it to the pour pose by the glass, tip it to `tilt_deg`
+      until it is empty, put it back where it was (right hand). Its own scene.
+    impl: skill_lab.legacy_scenes:pour
+    scenes: [pour_glass]
+    params:
+      arm: {type: enum, values: [right], default: right}
+      object: {type: object}
+      tilt_deg: {type: number, min: 90, max: 130, default: 120, unit: deg}
+      speed: {type: number, min: 0.5, max: 1.5, default: 1.0}
+
+  right_pour:
+    group: trained
+    label: Right pour (drinks)
+    description: >-
+      The drinks chain's right pour teacher: side grasp of jug 1, carry it to the pour pose over the tumbler,
+      tip it to 115 degrees until it is empty, put it back where it was, back to rest (right hand). Its own scene.
+    impl: skill_lab.legacy_scenes:drinks_right_pour
+    scenes: [drinks_right_pour]
+    params:
+      object: {type: object}
+
+  left_pour:
+    group: trained
+    label: Left pour (drinks)
+    description: >-
+      The drinks chain's left pour teacher, the mirror image with the left hand: side grasp of jug 2 with
+      corrections, tip quickly to 80 degrees and slowly to 115 over the tumbler, hold until empty, put it back,
+      back to rest. Its own scene.
+    impl: skill_lab.legacy_scenes:drinks_left_pour
+    scenes: [drinks_left_pour]
+    params:
+      object: {type: object}
+      corrections: {type: integer, min: 0, max: 6, default: 4, description: correction steps of the hand before the grasp}
+
+  stir:
+    group: trained
+    label: Stir (drinks)
+    description: >-
+      The drinks chain's stir teacher: power grip on the full tumbler from its right 8 cm up, lift it about
+      1.5 cm, swirl three 2 cm circles, set it down, let go, back to rest (right hand). Its own scene.
+    impl: skill_lab.legacy_scenes:drinks_stir
+    scenes: [drinks_stir]
+    params:
+      object: {type: object}
+      corrections: {type: integer, min: 0, max: 6, default: 4, description: correction steps of the hand before the grip}
+      over_jug: {type: boolean, default: true, description: "reach the glass up and over jug 1 (straight from rest the hand knocked it over every time)"}
+
+  jenga_game:
+    group: trained
+    label: Jenga
+    description: >-
+      The Jenga teacher: try the pushable blocks in order, push each slowly with the pointing finger, leave a
+      block that does not move, stop before the tower falls (at most `max_attempts` pushes). Its own scene.
+    impl: skill_lab.legacy_scenes:jenga_game
+    scenes: [jenga_tower]
+    params:
+      object: {type: object}
+      max_attempts: {type: integer, min: 1, max: 12, default: 6}
+      speed: {type: number, min: 0.5, max: 1.5, default: 1.0}

@@ -1,0 +1,78 @@
+# pib's own objects: the ones Skill Lab networks were trained with (22 Nov 2026). The Studio's object list shows them
+# first ("pib's objects"), then the saved scans and uploaded 3D models. A scan or model with the same shape as one of
+# these or as a newer one, every size within dedupe_mm, is listed once (the API still returns it, with duplicate_of).
+# `summary` is what Claude reads when one is chosen for a new skill; `trained` is shown in the list.
+dedupe_mm: 4
+defaults:
+  - id: foam_dice
+    name: Foam dice 7.3 cm (pink, yellow, green)
+    shape: box
+    size_mm: {length: 73, width: 73, height: 73}
+    mass_g: 15
+    ships_with_pib: true
+    summary: >-
+      the foam dice that ship with pib: three 7.3 cm dice, pink, yellow and green with white pips, 15 g each, nearly
+      rigid (slightly soft foam with rounded edges); in a described scene: boxes with size_cm [7.3], mass_g 15 and
+      pattern dice, or the Foam dice table
+    trained: "Sort the foam dice by colour with the camera: 87 of 100 in the twin (trial, 22 Nov)"
+  - id: cube_45
+    name: Cube 4.5 cm (red, green, blue)
+    shape: box
+    size_mm: {length: 45, width: 45, height: 45}
+    summary: "4.5 cm cubes (red, green and blue), the cubes of pib's earlier training table"
+    trained: "Camera cube sorting 97 %; pass the cube 78 %; six-object pick and place 21 of 21"
+  - id: block_3
+    name: Small block 3 cm
+    shape: box
+    size_mm: {length: 30, width: 30, height: 30}
+    summary: "a small 3 cm block (green)"
+    trained: "Six-object pick and place: 20 of 24"
+  - id: ball_5
+    name: Ball 5 cm
+    shape: sphere
+    size_mm: {diameter: 50}
+    summary: "a 5 cm ball (orange)"
+    trained: "Six-object pick and place: 13 of 17"
+  - id: can
+    name: Can 6.6 x 11 cm
+    shape: cylinder
+    size_mm: {diameter: 66, height: 110}
+    summary: "a drinks can, 6.6 cm across and 11 cm tall (grey)"
+    trained: "Six-object pick and place: 13 of 13"
+  - id: bottle
+    name: Bottle 6 x 15 cm
+    shape: cylinder
+    size_mm: {diameter: 60, height: 150}
+    summary: "a bottle, 6 cm across and 15 cm tall (green)"
+    trained: "Six-object pick and place: 18 of 18"
+  - id: mug
+    name: Mug 7 x 12 cm
+    shape: cup
+    size_mm: {diameter: 70, height: 120}
+    mass_g: 120
+    summary: "a white mug, 7 cm across and 12 cm tall, 120 g (an open cup)"
+    trained: "Six-object pick and place: 23 of 27"
+  - id: cup
+    name: Cup 6.6 x 16 cm
+    shape: cup
+    size_mm: {diameter: 66, height: 160}
+    summary: "a tall cup, 6.6 cm across and 16 cm tall (an open cup)"
+    trained: "Cup to the coaster: 69 % at the worst servos"
+  - id: jug
+    name: Jug 6.4 x 16 cm
+    shape: cylinder
+    size_mm: {diameter: 64, height: 160}
+    summary: "a jug, 6.4 cm across and 16 cm tall, held with the power grip"
+    trained: "Pour into a glass: 61 % at the worst servos; drinks step 1 (right pour): 17 of 30, coarse recipe"
+  - id: glass
+    name: Glass 9 x 8.5 cm
+    shape: cup
+    size_mm: {diameter: 90, height: 85}
+    summary: "a glass, 9 cm across and 8.5 cm tall (an open container)"
+    trained: "Pour into a glass"
+  - id: tumbler
+    name: Tumbler 6.4 x 12 cm
+    shape: cup
+    size_mm: {diameter: 64, height: 120}
+    summary: "a tumbler, 6.4 cm across and 12 cm tall"
+    trained: "Drinks step 1 (right pour): 17 of 30, coarse recipe"

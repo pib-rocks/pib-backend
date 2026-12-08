@@ -1891,6 +1891,7 @@ run_step "Verify voice assistant" bash "$SETUP_INSTALLATION_DIR/voice_healthchec
 # Fresh installations used to come up without it: the 3D tab then answers 404 for
 # /robot-model/model.json. The model is a release asset, not part of the images.
 run_step "Install robot model" bash "$SETUP_INSTALLATION_DIR/install_robot_model.sh" || print ERROR "failed to install the robot model (the 3D tab will answer 404)"
+run_step "Install Skill Lab data" bash "$SETUP_INSTALLATION_DIR/install_skill_lab_data.sh" || print ERROR "failed to install the Skill Lab data (the Skill Lab tab runs without the twin)"
 run_step "Clean up" cleanup || print WARN "cleanup failed"
 
 print_step_summary

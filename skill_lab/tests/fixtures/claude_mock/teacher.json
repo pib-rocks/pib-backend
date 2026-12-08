@@ -1,0 +1,17 @@
+{
+  "skill": "stack_red_on_blue",
+  "scene": "cube_table",
+  "arm": "right",
+  "target": {"object": "cube_red", "place": "on_cube_blue"},
+  "steps": [
+    {"block": "look", "frames": 5},
+    {"block": "pick", "object": "cube_red", "grasp": "pinch", "lift_cm": 11},
+    {"block": "carry", "to": "on_cube_blue", "height_cm": 11},
+    {"block": "place", "to": "on_cube_blue", "clearance_mm": 3},
+    {"block": "release"},
+    {"block": "retreat", "height_cm": 11},
+    {"block": "ready"}
+  ],
+  "success": {"test": "on_place", "object": "cube_red", "place": "on_cube_blue", "settle_s": 2.0},
+  "needs_new_blocks": []
+}

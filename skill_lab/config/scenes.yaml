@@ -1,0 +1,484 @@
+# Scenes a teacher program can run in. Claude picks one by id; the interpreter builds it in MuJoCo.
+#
+#   builder:      module:function that returns a ready twin (robot, table, objects) for one seed.
+#   objects:      ids a step's `object` parameter may name.
+#   places:       ids a step's `to` parameter may name (a place is a point the held object goes to).
+#   success_tests: the checks a program's `success` may use, with their parameters.
+#   observation:  what the trained network sees in this scene (the same spec drives data recording,
+#                 training, the ONNX export and the ROS runner).
+#   training:     the fixed pipeline scripts for this scene; `wired: false` means "plan and test only".
+#   randomize:    per-episode randomization of the data generation (shown in the plan as "changes every run").
+
+#   claude:       false keeps a scene out of the list Claude plans with (its skills and networks still run).
+
+scenes:
+  cube_table:
+    label: Cubes on the table
+    description: >-
+      pib advanced at its training table: three 4.5 cm cubes (red, green, blue) in a 14 x 14 cm area
+      in front of the right arm, three coloured pads (red, green, blue) next to it. Right arm only.
+      The head camera (simulated OAK-D Lite) sees the cubes.
+    builder: skill_lab.scenes:cube_table
+    arms: [right]
+    claude: false                 # 22 Nov: the table has foam dice now (the described "Foam dice table" below)
+    objects:
+      cube_red: {label: red cube, kind: cube, size_cm: 4.5}
+      cube_green: {label: green cube, kind: cube, size_cm: 4.5}
+      cube_blue: {label: blue cube, kind: cube, size_cm: 4.5}
+    places:
+      pad_red: {label: red pad, kind: pad}
+      pad_green: {label: green pad, kind: pad}
+      pad_blue: {label: blue pad, kind: pad}
+      on_cube_red: {label: on top of the red cube, kind: on_object, object: cube_red}
+      on_cube_green: {label: on top of the green cube, kind: on_object, object: cube_green}
+      on_cube_blue: {label: on top of the blue cube, kind: on_object, object: cube_blue}
+    success_tests:
+      on_place:
+        description: the object rests on the place (within the pad, or centred on the cube below within 1 cm)
+        params: {object: object, place: place}
+      lifted:
+        description: the object is held at least `height_cm` above the table
+        params: {object: object, height_cm: number}
+    others_must_stay_cm: 2.0      # a demonstration that pushes another cube further than this is not used
+    observation: cube_cam
+    training:
+      wired: true
+      template: cube_table
+    randomize:
+      - cube positions and headings in the 14 x 14 cm area
+      - cube friction 0.7-1.3 and mass 35-90 g
+      - servo flaws of pib advanced (measured ranges)
+      - head camera errors (OAK-D Lite model)
+      - small pushes (DART) on half the demonstrations
+
+  hand_over_cube:
+    label: One cube, both hands
+    description: >-
+      One 4.5 cm cube lying diagonally in front of the right arm; the left hand waits open near the
+      chest. Used by the pass-the-cube teacher.
+    builder: skill_lab.scenes:hand_over_cube
+    arms: [right, left]
+    objects:
+      cube: {label: cube, kind: cube, size_cm: 4.5}
+    places:
+      handover_point: {label: hand-over point in front of the chest, kind: point}
+    success_tests:
+      held_left:
+        description: the left hand alone holds the cube at least 6 cm above the table
+        params: {object: object}
+    observation: hand_over_cam
+    legacy: hand_over_cube          # recorded and tested as tools/gen_transfer_cam.py / eval_transfer_cam.py do (legacy_scenes.py)
+    training:
+      wired: true
+      template: cube_table
+    randomize:
+      - cube position and angle, friction 0.7-1.3, mass 35-90 g
+      - servo flaws of both arms (measured ranges), finger read offsets
+      - head camera errors (OAK-D Lite model)
+      - small pushes (DART) on both arms in half the demonstrations
+
+  cup_coaster:
+    label: Cup to coaster
+    description: >-
+      The cup-to-coaster training: one cup (2.8, 3.3 or 3.8 cm radius, 16 cm tall, 60-120 g) in the cup area in
+      front of the right arm and a coaster that moves within 10 x 10 cm beside it. The head camera (turned toward
+      the cup) sees the cup, the coaster and the markers on the right hand. Right arm, side grasp. The teacher
+      corrects the hand before the grasp and above the coaster.
+    builder: skill_lab.legacy_scenes:CupCoaster.build
+    legacy: cup_coaster
+    arms: [right]
+    objects:
+      cup: {label: cup, kind: cup, size_cm: [6.6, 16]}
+    places:
+      coaster: {label: coaster, kind: coaster}
+    success_tests:
+      on_coaster:
+        description: the cup stands upright on the coaster, its axis within 3 cm of the coaster's centre
+        params: {object: object, place: place}
+    others_must_stay_cm: 2.0
+    observation: cup_cam
+    training:
+      wired: true
+      template: cube_table
+    randomize:
+      - cup size, mass and friction; cup and coaster positions
+      - servo flaws of pib advanced (measured ranges)
+      - head camera errors (OAK-D Lite model)
+      - small pushes (DART) on half the demonstrations
+
+  pour_glass:
+    label: Pour into a glass
+    description: >-
+      The pour training: a 16 cm jug holding 36-60 beads of 4 g (150-240 g of drink) in front of the right arm and
+      a glass within 2 cm of the spot pib can pour into. The camera sees jug, glass and the hand markers; the
+      network also gets the arm servos' load readings (the jug gets lighter as it empties). Right arm, side grasp.
+    builder: skill_lab.legacy_scenes:PourGlass.build
+    legacy: pour_glass
+    arms: [right]
+    objects:
+      jug: {label: jug, kind: cup, size_cm: [6.4, 16]}
+      glass: {label: glass, kind: cup, size_cm: [9, 8.5], fixed: true}
+    places:
+      in_glass: {label: into the glass, kind: in_object, object: glass}
+    success_tests:
+      poured:
+        description: at least 80 % of the drink is in the glass, the jug is back within 3 cm of its spot and upright
+        params: {object: object}
+    others_must_stay_cm: 2.0
+    observation: pour_cam
+    training:
+      wired: true
+      template: cube_table
+    randomize:
+      - jug and glass positions, amount of drink, bead friction
+      - servo flaws of pib advanced (measured ranges)
+      - head camera errors (OAK-D Lite model)
+      - small pushes (DART) on half the demonstrations
+
+  jenga_tower:
+    label: Jenga tower
+    description: >-
+      The Jenga training: a 12-level tower of 12 x 4 x 2.8 cm blocks within 1 cm of the scanned spot in front of
+      the right hand, some middle blocks loose. pib points its index finger and pushes blocks out one at a time,
+      feeling the push through the arm servos' loads; a stuck block is left alone. Right arm, pointing finger.
+    builder: skill_lab.legacy_scenes:JengaTower.build
+    legacy: jenga_tower
+    arms: [right]
+    objects:
+      tower: {label: Jenga tower, kind: tower}
+    places: {}
+    success_tests:
+      blocks_out:
+        description: at least `blocks` blocks pushed out and the tower still standing
+        params: {object: object, blocks: number}
+    others_must_stay_cm: 1000.0
+    observation: jenga_cam
+    training:
+      wired: true
+      template: cube_table
+    randomize:
+      - tower position, which blocks are loose, block friction 0.32-0.45
+      - servo flaws of pib advanced (measured ranges)
+      - head camera errors (OAK-D Lite model)
+      - small pushes (DART) on half the demonstrations
+
+  drinks:
+    label: Two drinks and a stir (the whole chain)
+    description: >-
+      The drinks chain as one table: right pour, left pour on top, stir; three networks back to back. Each step
+      is trained in its own scene (drinks_right_pour, drinks_left_pour, drinks_stir); the chain as one skill is
+      not wired. One-hand pouring into a wide glass is the pour_glass scene.
+    builder: null
+    arms: [right, left]
+    objects: {}
+    places: {}
+    success_tests: {}
+    observation: null
+    training: {wired: false, note: "train its three steps: drinks_right_pour, drinks_left_pour, drinks_stir"}
+
+  drinks_right_pour:
+    label: "Drinks, step 1: right pour"
+    description: >-
+      The drinks chain's first step: jug 1 (16 cm, 25-40 beads of 2 g, the blue drink) at the right front, a
+      12 cm tumbler (6.4 cm wide, free to tip) in front of pib's chest, jug 2 with the red drink waiting on the
+      left. The right hand takes jug 1 from the side, pours it into the tumbler at 115 degrees and puts it back
+      where it was. The head camera (turned 25 degrees right) sees jug 1, the glass and the right hand's markers;
+      the network also gets the right arm's servo readings.
+    builder: skill_lab.legacy_scenes:DRINKS_A.build
+    legacy: drinks_right_pour
+    arms: [right]
+    objects:
+      jug: {label: jug 1 (blue drink), kind: cup, size_cm: [6.4, 16]}
+      jug2: {label: jug 2 (red drink, waits; must stay), kind: cup, size_cm: [6.4, 16]}
+      glass: {label: tumbler, kind: cup, size_cm: [6.4, 12], fixed: true}
+    places:
+      in_glass: {label: into the tumbler, kind: in_object, object: glass}
+    success_tests:
+      poured_right:
+        description: at least 80 % of the blue drink is in the glass, jug 1 is back within 3 cm of its spot and upright, the glass upright
+        params: {object: object}
+    others_must_stay_cm: 3.0
+    observation: drinks_right_cam
+    training:
+      wired: true
+      template: cube_table
+    randomize:
+      - jug 1 and jug 2 positions, glass within 1.2 cm of its spot, 25-40 beads per jug, bead friction 0.15-0.35
+      - servo flaws of both arms (measured ranges)
+      - head camera errors (OAK-D Lite model)
+      - small pushes (DART) on half the demonstrations
+
+  drinks_left_pour:
+    label: "Drinks, step 2: left pour"
+    description: >-
+      The drinks chain's second step: the blue drink is already in the tumbler; the left hand takes jug 2 (the red
+      drink, 25-40 beads of 2 g) from the side, pours it on top (tips quickly to 80 degrees, slowly to 115) and puts
+      it back where it was. The head camera (turned 25 degrees left) sees jug 2, the glass and the left hand's
+      markers; the network gets the left arm's joints and servo readings and drives the left arm.
+    builder: skill_lab.legacy_scenes:DRINKS_B.build
+    legacy: drinks_left_pour
+    arms: [left]
+    objects:
+      jug2: {label: jug 2 (red drink), kind: cup, size_cm: [6.4, 16]}
+      jug: {label: jug 1 (empty; must stay), kind: cup, size_cm: [6.4, 16]}
+      glass: {label: tumbler with the blue drink, kind: cup, size_cm: [6.4, 12], fixed: true}
+    places:
+      in_glass: {label: into the tumbler, kind: in_object, object: glass}
+    success_tests:
+      poured_left:
+        description: at least 80 % of the red drink is in the glass, jug 2 back within 3 cm of its spot and upright, the glass upright, 95 % of the blue drink still in it
+        params: {object: object}
+    others_must_stay_cm: 3.0
+    observation: drinks_left_cam
+    training:
+      wired: true
+      template: cube_table
+    randomize:
+      - jug positions, glass within 1.2 cm of its spot, 25-40 beads per jug, bead friction 0.15-0.35
+      - servo flaws of both arms (measured ranges)
+      - head camera errors (OAK-D Lite model)
+      - small pushes (DART) on the left arm in half the demonstrations
+
+  drinks_stir:
+    label: "Drinks, step 3: stir"
+    description: >-
+      The drinks chain's last step: both drinks are in the tumbler (50-80 beads, 100-160 g). The right hand takes
+      the full glass from its right (power grip 8 cm up), lifts it about 1.5 cm, swirls it in three 2 cm circles,
+      sets it down where it stood and lets go. The head camera (straight ahead) sees the glass and the right hand's
+      markers; the network also gets the right arm's servo readings.
+    builder: skill_lab.legacy_scenes:DRINKS_C.build
+    legacy: drinks_stir
+    arms: [right]
+    objects:
+      glass: {label: tumbler with both drinks, kind: cup, size_cm: [6.4, 12]}
+      jug: {label: jug 1 (empty; must stay), kind: cup, size_cm: [6.4, 16]}
+      jug2: {label: jug 2 (empty; must stay), kind: cup, size_cm: [6.4, 16]}
+    places: {}
+    success_tests:
+      stirred:
+        description: the glass was lifted at least 5 mm and swirled at least 1 cm, stands upright within 3 cm of where it stood, 95 % of the drink still in it
+        params: {object: object}
+    others_must_stay_cm: 3.0
+    observation: drinks_stir_cam
+    training:
+      wired: true
+      template: cube_table
+    randomize:
+      - glass within 1.2 cm of its spot, 50-80 beads, bead friction 0.15-0.35
+      - servo flaws of both arms (measured ranges)
+      - head camera errors (OAK-D Lite model)
+      - small pushes (DART) on half the demonstrations
+
+# Scenes described in words (Claude's plan or a person): skill_lab/scene_spec.py checks a description
+# (config/schemas/scene.schema.json), stores it in <data_dir>/scenes and builds it for any seed. Every
+# such scene gets the settings below; its objects and places come from the description.
+generic:
+  success_tests:
+    on_place:
+      description: the object rests on the place (inside the pad or coaster; on the object below with its centre over that object's top face, 1 cm in from its edge; inside the container)
+      params: {object: object, place: place}
+    inside:
+      description: the object is inside the cup or bowl the place names (below its rim, within its walls)
+      params: {object: object, place: place}
+    lifted:
+      description: the object is held at least `height_cm` above where it rests
+      params: {object: object, height_cm: number}
+    upright:
+      description: the object stands upright (its axis within 15 degrees of vertical) and rests on something
+      params: {object: object}
+    upside_down:
+      description: the object stands upside down (axis within 15 degrees of vertical, pointing down) and rests on something
+      params: {object: object}
+    on_side:
+      description: the object lies on its side (axis within 20 degrees of horizontal)
+      params: {object: object}
+    moved:
+      description: the object moved at least `distance_cm` across the table from where it started
+      params: {object: object, distance_cm: number}
+    near:
+      description: the object's centre is within `distance_cm` of the other object's centre (across the table)
+      params: {object: object, other: object, distance_cm: number}
+  others_must_stay_cm: 2.0      # objects the program does not handle must not be pushed further than this
+  observation: objects_cam
+  training:
+    wired: true
+    template: cube_table
+  randomize:
+    - object positions in pib's reach and headings within +-15 degrees
+    - friction 0.7-1.3 and each object's mass 80-125 % of its value
+    - servo flaws of pib advanced (measured ranges)
+    - head camera errors (OAK-D Lite model)
+    - small pushes (DART) on half the demonstrations
+
+# Described scenes the service registers when it starts (scene_spec.ensure_builtin; never overwritten, an
+# edited description becomes a new scene). Claude is always offered them, like the scenes above.
+described:
+  - label: Foam dice table
+    description: >-
+      pib advanced at its training table with the foam dice: three 7.3 cm foam dice (pink, yellow, green, white
+      pips, 15 g, nearly rigid) in front of the right arm, and a 9 cm pad of each colour in a row nearer the
+      robot. The head camera sees the dice. Right arm only.
+    objects:
+      - {id: die_pink, label: pink foam die, shape: box, size_cm: [7.3], mass_g: 15, colour: pink, pattern: dice}
+      - {id: die_yellow, label: yellow foam die, shape: box, size_cm: [7.3], mass_g: 15, colour: yellow, pattern: dice}
+      - {id: die_green, label: green foam die, shape: box, size_cm: [7.3], mass_g: 15, colour: green, pattern: dice}
+    places:
+      - {id: pad_pink, label: pink pad, kind: pad, colour: pink}
+      - {id: pad_yellow, label: yellow pad, kind: pad, colour: yellow}
+      - {id: pad_green, label: green pad, kind: pad, colour: green}
+  - label: Foam dice anywhere in reach
+    layout: anywhere
+    description: >-
+      pib advanced at its table with the three 7.3 cm foam dice (pink, yellow, green, white pips, 15 g, nearly
+      rigid) anywhere its right hand reaches, at any heading, and a 9 cm pad of each colour at new spots every
+      time (the network is told where each pad is). The head camera sees the dice. Right arm only.
+    objects:
+      - {id: die_pink, label: pink foam die, shape: box, size_cm: [7.3], mass_g: 15, colour: pink, pattern: dice}
+      - {id: die_yellow, label: yellow foam die, shape: box, size_cm: [7.3], mass_g: 15, colour: yellow, pattern: dice}
+      - {id: die_green, label: green foam die, shape: box, size_cm: [7.3], mass_g: 15, colour: green, pattern: dice}
+    places:
+      - {id: pad_pink, label: pink pad, kind: pad, colour: pink}
+      - {id: pad_yellow, label: yellow pad, kind: pad, colour: yellow}
+      - {id: pad_green, label: green pad, kind: pad, colour: green}
+
+# What the network sees, per observation spec. The runner builds the same vector from ROS topics.
+observations:
+  cube_cam:
+    frame:
+      - {name: q_read, size: 6, unit: rad, source: joint_states, description: right arm joints as the servos report them}
+      - {name: hand, size: 1, unit: "0..1", source: last_command, description: hand closing command}
+      - {name: object_est, size: 3, unit: m, source: camera, description: head-camera estimate of the target object's centre}
+      - {name: est_age, size: 1, unit: s, source: camera}
+      - {name: est_valid, size: 1, unit: "0/1", source: camera}
+      - {name: place_xy, size: 2, unit: m, source: task, description: target place on the table}
+    history_frames: 8
+    history_stride_ticks: 5
+    control_hz: 50
+    action:
+      chunk: 10
+      dims:
+        - {name: arm_target, size: 6, unit: rad, relative_to: q_read}
+        - {name: hand, size: 1, unit: "0..1"}
+    arm_joints: [shoulder_vertical_right, shoulder_horizontal_right, upper_arm_right_rotation, elbow_right, lower_arm_right_rotation, wrist_right]
+    hand_motors: [thumb_right_opposition, thumb_right_stretch, index_right_stretch, middle_right_stretch, ring_right_stretch, pinky_right_stretch]
+  objects_cam:
+    # Scenes described in words: the cube_cam frame for the current segment's object and place (a program
+    # that handles several objects calls the network once per object; see skill_lab/objects_cam.py).
+    frame:
+      - {name: q_read, size: 6, unit: rad, source: joint_states, description: right arm joints as the servos report them}
+      - {name: hand, size: 1, unit: "0..1", source: last_command, description: hand closing command}
+      - {name: object_est, size: 3, unit: m, source: camera, description: head-camera estimate of the current object's centre}
+      - {name: est_age, size: 1, unit: s, source: camera}
+      - {name: est_valid, size: 1, unit: "0/1", source: camera}
+      - {name: place_xy, size: 2, unit: m, source: task, description: where the current object goes on the table}
+    history_frames: 8
+    history_stride_ticks: 5
+    control_hz: 50
+    segments: true
+    action:
+      chunk: 10
+      dims:
+        - {name: arm_target, size: 6, unit: rad, relative_to: q_read}
+        - {name: hand, size: 1, unit: "0..1"}
+    arm_joints: [shoulder_vertical_right, shoulder_horizontal_right, upper_arm_right_rotation, elbow_right, lower_arm_right_rotation, wrist_right]
+    hand_motors: [thumb_right_opposition, thumb_right_stretch, index_right_stretch, middle_right_stretch, ring_right_stretch, pinky_right_stretch]
+  objects_cam_desc:
+    # A scene across objects (one network for several objects, a learned building block): objects_cam's frame,
+    # then what the robot was told about the object (scene_spec.descriptor).
+    frame:
+      - {name: q_read, size: 6, unit: rad, source: joint_states, description: right arm joints as the servos report them}
+      - {name: hand, size: 1, unit: "0..1", source: last_command, description: hand closing command}
+      - {name: object_est, size: 3, unit: m, source: camera, description: head-camera estimate of the current object's centre}
+      - {name: est_age, size: 1, unit: s, source: camera}
+      - {name: est_valid, size: 1, unit: "0/1", source: camera}
+      - {name: place_xy, size: 2, unit: m, source: task, description: where the current object goes on the table}
+      - {name: object_kind, size: 5, unit: one-hot, source: task, description: "box, cylinder, cup, sphere, bowl"}
+      - {name: object_size, size: 2, unit: m, source: task, description: described width and height}
+    history_frames: 8
+    history_stride_ticks: 5
+    control_hz: 50
+    segments: true
+    action:
+      chunk: 10
+      dims:
+        - {name: arm_target, size: 6, unit: rad, relative_to: q_read}
+        - {name: hand, size: 1, unit: "0..1"}
+    arm_joints: [shoulder_vertical_right, shoulder_horizontal_right, upper_arm_right_rotation, elbow_right, lower_arm_right_rotation, wrist_right]
+    hand_motors: [thumb_right_opposition, thumb_right_stretch, index_right_stretch, middle_right_stretch, ring_right_stretch, pinky_right_stretch]
+  hand_over_cam:
+    frame:
+      - {name: observation, size: 32, unit: mixed, source: twin, description: see pibsim/transfer_cam.py observe()}
+    history_frames: 8
+    history_stride_ticks: 5
+    control_hz: 50
+    relative: [[0, 6, 0], [7, 13, 7]]
+    action:
+      chunk: 10
+      dims:
+        - {name: both_arms_and_hands, size: 14, unit: mixed}
+  cup_cam:
+    frame:
+      - {name: observation, size: 25, unit: mixed, source: twin, description: "see pibsim/cup_cam.py observe(): joints, hand, cup estimate, age, valid, coaster estimate, two hand markers"}
+    history_frames: 8
+    history_stride_ticks: 5
+    control_hz: 50
+    action:
+      chunk: 10
+      dims:
+        - {name: arm_target, size: 6, unit: rad, relative_to: q_read}
+        - {name: hand, size: 1, unit: "0..1"}
+  pour_cam:
+    frame:
+      - {name: observation, size: 34, unit: mixed, source: twin, description: "see pibsim/pour_cam.py observe(): joints, hand, jug estimate, glass, jug home, two hand markers, six servo loads"}
+    history_frames: 8
+    history_stride_ticks: 5
+    control_hz: 50
+    action:
+      chunk: 10
+      dims:
+        - {name: arm_target, size: 6, unit: rad, relative_to: q_read}
+        - {name: hand, size: 1, unit: "0..1"}
+  drinks_right_cam:
+    frame:
+      - {name: observation, size: 34, unit: mixed, source: twin, description: "see pibsim/drinks.py observe() stage A (pibsim/pour_cam.py observe): right arm joints, hand, jug 1 estimate, age, valid, glass and home estimates, two hand markers, six servo readings"}
+    history_frames: 8
+    history_stride_ticks: 5
+    control_hz: 50
+    action:
+      chunk: 10
+      dims:
+        - {name: arm_target, size: 6, unit: rad, relative_to: q_read}
+        - {name: hand, size: 1, unit: "0..1"}
+  drinks_left_cam:
+    frame:
+      - {name: observation, size: 34, unit: mixed, source: twin, description: "see pibsim/drinks.py observe() stage B: left arm joints, left hand, jug 2 estimate, age, valid, glass and home estimates, two left-hand markers, six left servo readings"}
+    history_frames: 8
+    history_stride_ticks: 5
+    control_hz: 50
+    action:
+      chunk: 10
+      dims:
+        - {name: left_arm_target, size: 6, unit: rad, relative_to: q_read}
+        - {name: left_hand, size: 1, unit: "0..1"}
+  drinks_stir_cam:
+    frame:
+      - {name: observation, size: 31, unit: mixed, source: twin, description: "see pibsim/drinks.py observe() stage C: right arm joints, hand, glass estimate, age, valid, its home, two hand markers, six servo readings"}
+    history_frames: 8
+    history_stride_ticks: 5
+    control_hz: 50
+    action:
+      chunk: 10
+      dims:
+        - {name: arm_target, size: 6, unit: rad, relative_to: q_read}
+        - {name: hand, size: 1, unit: "0..1"}
+  jenga_cam:
+    frame:
+      - {name: observation, size: 26, unit: mixed, source: twin, description: "see pibsim/jenga_cam.py observe(): joints, hand, tower estimate, age, valid, push target, hand marker, six servo loads"}
+    history_frames: 8
+    history_stride_ticks: 5
+    control_hz: 50
+    action:
+      chunk: 10
+      dims:
+        - {name: arm_target, size: 6, unit: rad, relative_to: q_read}
+        - {name: hand, size: 1, unit: "0..1"}

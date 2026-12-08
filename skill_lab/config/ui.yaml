@@ -1,0 +1,181 @@
+# Texts and settings of Cerebra's Skill Lab tab. Cerebra reads this through GET /api/skill-lab/ui,
+# so labels, defaults and timings change here without rebuilding Cerebra.
+
+title: Skill Lab
+subtitle: Ask for a skill. Claude plans it, the twin tests it, you start the training.
+# A header button opens the Skill Lab guide (a Confluence draft until it is published: others see it then).
+documentation:
+  label: Documentation
+  url: https://pib-rocks.atlassian.net/wiki/spaces/kb/pages/1264320538
+  hint: The Skill Lab guide in Confluence (Knowledge base > Digital Twin)
+
+tabs:
+  - {id: studio, label: Studio}
+  - {id: queue, label: Queue}
+  - {id: library, label: Library}
+
+progress_steps:
+  - {id: request, label: Request}
+  - {id: plan, label: Plan and teacher program}
+  - {id: test, label: Test run}
+  - {id: training, label: Training}
+  - {id: library, label: Library}
+
+# The lab-queue pipeline (same states as the Skill Lab artifact's queue).
+statuses:
+  requested: {label: Requested, tone: neutral}
+  planning: {label: Planning with Claude, tone: busy}
+  plan_ready: {label: Plan and program ready, tone: good}
+  building_teacher: {label: Building teacher, tone: busy}
+  teacher_ready: {label: Teacher ready, tone: good}
+  teacher_failed: {label: Teacher test failed, tone: bad}
+  needs_developer: {label: Needs a new block, tone: warn}
+  not_feasible: {label: Not possible yet, tone: warn}
+  generating_data: {label: Generating data, tone: busy}
+  training: {label: Training, tone: busy}
+  testing: {label: Testing, tone: busy}
+  done: {label: Done, tone: good}
+  failed: {label: Failed, tone: bad}
+  cancelled: {label: Cancelled, tone: neutral}
+
+studio:
+  heading: New skill
+  ask_label: What should pib learn?
+  ask_example: Put the red cube on top of the blue cube
+  objects_label: Objects
+  objects_example: The three foam dice
+  version_label: pib version
+  # The version is detected (skill_lab.yaml robot.variant_sources); these say where it came from.
+  version_sources:
+    pib_api: detected on this pib
+    env: from PIB_ROBOT_VARIANT
+    file: from /etc/pib_hardware_variant
+    default: not detected · Skill Lab default
+  version_detecting: Detecting…
+  version_unsupported: The Skill Lab trains for pib advanced only so far.
+  object_heading: Show pib the object
+  object_hint: "Optional. pib's camera measures it while you turn it; or add photos, upload a 3D model or choose one of pib's objects. Claude gets the photos, the twin gets the real size."
+  scan_button: Scan with pib's camera
+  photos_button: Add photos
+  saved_scans_label: Or choose an object
+  pib_objects_label: pib's objects (trained)
+  your_objects_label: Your scans and models
+  mesh_button: Upload a 3D model
+  mesh_busy: Measuring the model…
+  mesh_units_label: Units of the 3D model
+  mesh_units_auto: "units: auto"
+  saved_scans_none: No saved scans yet
+  photos_note: "{n} of {max} photos"
+  remove_label: Remove
+  scan:
+    heading: Show pib the object
+    intro: pib's OAK-D Lite measures it while you turn it. Keep it on the table, 40 to 60 cm in front of pib's head.
+    simulated_badge: "Simulated camera: a rendered table and cube"
+    camera_badge: pib's head camera
+    capture_button: Capture now
+    undo_button: Undo last view
+    finish_button: Finish with these views
+    skip_button: Skip the noise step
+    restart_button: Start over
+    use_button: Use this object
+    back_button: Back to the request
+    steps:
+      table: Table
+      place: Place
+      turn: Turn
+      noise: Noise
+      save: Save
+  success_label: Success means
+  success_example: The red cube rests on the blue cube for 2 s
+  plan_button: Plan with Claude
+  plan_hint: Claude writes a plan and a teacher program from the building blocks below. Nothing trains until you press Start training.
+  test_button: Run teacher test
+  start_training_button: Start training
+  how_made:
+    - {title: Plan, tag: Claude · plan.json, by: claude, text: "What the skill needs, what the network sees, risks, time estimate"}
+    - {title: Teacher program, tag: Claude · teacher.json, by: claude, text: "Steps made only of tested building blocks, no new code"}
+    - {title: Test run in the twin, tag: Fixed script, by: fixed, text: "Layouts in MuJoCo, replayed here. If it fails, Claude adjusts parameters, 3 rounds at most"}
+    - {title: Training, tag: Fixed scripts · you start it, by: fixed, text: "Demonstrations, the network, tests on new setups, ONNX export"}
+    - {title: Library, tag: Fixed scripts, by: fixed, text: "Run in the twin, or on pib through /apply_joint_trajectory"}
+
+library:
+  heading: Trained skills
+  run_twin_button: Run in twin
+  run_twin_again_button: Run again on a new layout
+  run_robot_button: Run on pib
+  run_robot_dry_hint: Dry run — computes the joint trajectories and shows them; no motor moves.
+  twin_badge: MuJoCo in the backend · three.js here
+  robot_heading: Run on pib
+  robot_dry_badge: "Dry run: no motors in VirtualBox"
+  robot_text: Same path as the Movement tab. skill_runner sends trajectories to motor_control and reads the joints back. In a dry run it only reports what it would send.
+  robot_lines:
+    - "skill_runner             policy.onnx loaded · inputs match policy.json"
+    - "→ /apply_joint_trajectory  right arm and hand · 10 points, 0.2 s ahead · every 0.1 s"
+    - "← /joint_states            measured joint positions"
+    - "← motor_current            servo currents"
+    - "· camera detections        still to wire up for the real pib"
+  laptop_only_note: Trained on the laptop. Its network is not installed on this machine yet.
+
+queue:
+  heading_waiting: Waiting and done
+  rules_heading: How the queue runs
+  rules:
+    - One training job at a time, on this machine. Teacher tests and twin runs have their own lane.
+    - Training pauses whenever a skill runs on the robot.
+    - Every job writes into its own skill folder under a new name; nothing is overwritten.
+    - Each step is a fixed script with a fixed config file. Claude is only asked for the plan, the teacher program and fixes after a failed test run.
+  # Pipeline chips of a training job: the train pipeline's stages map onto them.
+  pipeline:
+    - {id: requested, label: Requested}
+    - {id: teacher, label: Teacher ready}
+    - {id: data, label: Generating data}
+    - {id: train, label: Training}
+    - {id: test, label: Testing}
+    - {id: library, label: In the library}
+  job_status:
+    queued: Waiting
+    running: Running
+    paused: Paused
+    done: Done
+    failed: Failed
+    cancelled: Stopped
+    interrupted: Interrupted (service restarted)
+
+viewer:
+  # Shown under replays that carry the camera's estimates (replay meta camera_estimates), drawn as x/y/z axes and
+  # the object's own box at the estimate (each on its own switch under the replay).
+  pin_legend: "Yellow box and axes: where the camera told the robot the object is"
+  # Free camera start (metres, twin world frame) and look-at point.
+  camera_position: [-1.05, -1.25, 1.45]
+  camera_target: [-0.25, -0.32, 0.85]
+  # Same look as the Movement tab's 3D view: background, ACES tone mapping, light rig and grid.
+  background: "#0d1117"
+  exposure: 1.05
+  # Soft reflections from a neutral room (0 turns it off).
+  environment_intensity: 0.3
+  shadows: true
+  shadow_map_size: 2048
+  # Lights in the twin's frame (metres, z up; pib looks along -y at the table).
+  lights:
+    hemisphere: 0.7
+    key_intensity: 2.6
+    key_position: [-1.0, -1.7, 2.9]
+    fill_intensity: 0.5
+    fill_position: [1.6, 1.4, 1.8]
+    rim_intensity: 0.4
+    rim_position: [0.3, 2.2, 2.4]
+    target: [-0.07, -0.25, 0.8]
+    shadow_radius_m: 1.1
+  grid: {size: 4, divisions: 40, color_center: "#3d434d", color_grid: "#21262d"}
+  table_color: "#b8936a"
+  floor_color: "#161b22"
+  # Bodies drawn with the table colour (the twin's table is grey).
+  table_bodies: [table]
+  shape_colors:
+    stand: "#2d333b"
+  inset_width: 0.34
+  playback_speeds: [0.5, 1, 2]
+
+polling:
+  jobs_ms: 1500
+  status_ms: 10000

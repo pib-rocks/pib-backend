@@ -1,0 +1,40 @@
+{
+  "template": "across_objects_one_go",
+  "label": "Across objects, 6000 layouts in one go",
+  "description": "For a scene across objects (one network for several objects): 6000 layouts, one training of 40 minutes, then 120 test layouts reported per object. The same work as the last step of 'Across objects (in steps)', without training the smaller steps first: for when the layouts are already recorded.",
+  "observation": "cube_cam",
+  "data": {
+    "layouts": 6000,
+    "seed0": 1000000,
+    "dart_fraction": 0.5,
+    "dart_sd_rad": [
+      0.003,
+      0.008
+    ],
+    "dart_decay": 0.9,
+    "keep_only_successes": true,
+    "min_ticks": 20
+  },
+  "network": {
+    "width": 1024,
+    "depth": 3,
+    "chunk": 10,
+    "history_frames": 8,
+    "history_stride_ticks": 5
+  },
+  "training": {
+    "minutes": 40,
+    "batch": 2048,
+    "lr": 0.001,
+    "weight_decay": 0.0001,
+    "huber_delta": 1.0,
+    "val_every_seed_mod": 20,
+    "val_seed_rest": 7
+  },
+  "tests": {
+    "layouts": 120,
+    "seed0": 200000,
+    "duration_s": 9.0,
+    "ensemble_k": 0.05
+  }
+}

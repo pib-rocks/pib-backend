@@ -1,0 +1,38 @@
+# ROS skill runner settings (ros_packages/skill_runner). Every value is a parameter of the node too.
+skills_root: /data/skill-lab/skills
+topics:
+  command: /skill_runner/command        # std_msgs/String JSON from the Skill Lab service
+  status: /skill_runner/status          # std_msgs/String JSON back
+  preview: /skill_runner/preview        # trajectory_msgs/JointTrajectory: what would be sent (always published)
+  estop: /skill_runner/estop            # std_msgs/Bool: true stops the run at once
+  joint_states: /joint_states
+service: /apply_joint_trajectory        # datatypes/srv/ApplyJointTrajectory (radians), pib-backend's motor path
+control:
+  hz: 50                                # policy ticks per second (the networks were trained at 50 Hz)
+  send_every_s: 0.1                     # one trajectory request every 0.1 s ...
+  points: 10                            # ... with the next 10 commands of the chunk
+  # the trajectory executor interpolates through the points and a new request replaces the running one
+safety:
+  stale_joint_states_s: 0.6             # stop when /joint_states is older than this (motion runs only)
+  max_step_rad: 0.05                    # largest change of one arm command between two ticks
+  max_seconds: 30                       # longest run
+  dry_run_without_joint_states: ready_pose   # dry run with no /joint_states: start from the twin's ready pose
+# Twin joint angle -> pib motor angle: motor = sign * twin + offset_rad. NOT measured yet: until the joint
+# mapping is calibrated on a real pib, only dry runs are allowed (verified: false blocks motion).
+joint_map:
+  verified: false
+  motors:
+    shoulder_vertical_right: {sign: 1, offset_rad: 0.0}
+    shoulder_horizontal_right: {sign: 1, offset_rad: 0.0}
+    upper_arm_right_rotation: {sign: 1, offset_rad: 0.0}
+    elbow_right: {sign: 1, offset_rad: 0.0}
+    lower_arm_right_rotation: {sign: 1, offset_rad: 0.0}
+    wrist_right: {sign: 1, offset_rad: 0.0}
+    thumb_right_opposition: {sign: 1, offset_rad: 0.0}
+    thumb_right_stretch: {sign: 1, offset_rad: 0.0}
+    index_right_stretch: {sign: 1, offset_rad: 0.0}
+    middle_right_stretch: {sign: 1, offset_rad: 0.0}
+    ring_right_stretch: {sign: 1, offset_rad: 0.0}
+    pinky_right_stretch: {sign: 1, offset_rad: 0.0}
+# The twin's ready pose of the right arm (pibsim/skills.py Q_READY_R), used for dry runs without joint states.
+ready_pose_rad: [0.737, 0.148, 0.838, -0.405, -1.472, -0.123]

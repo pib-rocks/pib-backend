@@ -1,0 +1,22 @@
+{
+  "name": "Stack the red cube on the blue cube",
+  "feasible": "yes",
+  "feasibility_note": "Reuses the cube-sorting pinch and its motions. The place is the top of the blue cube instead of a pad, so the release has to be centred within about 1 cm; backlash and camera error leave only a few millimetres of margin.",
+  "scene": "cube_table",
+  "objects": "three 4.5 cm cubes",
+  "version": "advanced",
+  "reuses": ["palm-down pinch of the cube-sorting teacher", "carry with the cube's offset in the hand kept"],
+  "phases": [
+    {"name": "Look", "teacher_does": "Moves the arm out of view and lets the head camera average five frames.", "privileged": "none", "check": "both cubes seen"},
+    {"name": "Pick", "teacher_does": "Palm-down pinch of the red cube, lifted 11 cm.", "privileged": "true red cube pose", "check": "the cube rises with the hand"},
+    {"name": "Carry", "teacher_does": "Carries it above the blue cube, keeping its offset in the hand.", "privileged": "true blue cube pose", "check": "the cube stays in the pinch"},
+    {"name": "Place", "teacher_does": "Lowers it until its bottom is 3 mm above the blue cube's top.", "privileged": "true poses of both cubes", "check": "centres within 1 cm"},
+    {"name": "Release and retreat", "teacher_does": "Opens the hand, moves straight up and back to ready.", "privileged": "none", "check": "the stack stands for 2 s"}
+  ],
+  "network_sees": ["head-camera estimate of the red cube, with its age", "the blue cube's position as the camera saw it at the start", "right arm joints as the servos report them", "hand command"],
+  "randomize": ["cube positions and headings", "friction and mass", "servo flaws (measured ranges)", "camera errors", "small pushes on half the demonstrations"],
+  "success_test": "The red cube rests on the blue cube, centres within 1 cm, 2 s after the hand leaves.",
+  "estimates_h": {"teacher": 0.1, "data": 1.0, "training": 0.4, "tests": 0.2},
+  "risks": ["Camera error of about 7 mm is close to the 1 cm tolerance.", "The released cube can tip if it lands near the edge."],
+  "needs_new_blocks": []
+}

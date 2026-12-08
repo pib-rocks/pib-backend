@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "teacher.schema.json",
+  "title": "Teacher program (Claude job 2): steps made only of catalogue blocks",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "skill",
+    "scene",
+    "target",
+    "steps",
+    "success"
+  ],
+  "properties": {
+    "skill": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{2,40}$"
+    },
+    "scene": {
+      "type": "string"
+    },
+    "arm": {
+      "type": "string",
+      "enum": [
+        "right",
+        "left"
+      ]
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "object"
+      ],
+      "description": "what the trained network is told: the object to handle and where it goes",
+      "properties": {
+        "object": {
+          "type": "string"
+        },
+        "place": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 30,
+      "items": {
+        "type": "object",
+        "required": [
+          "block"
+        ],
+        "properties": {
+          "block": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "additionalProperties": {
+          "type": [
+            "number",
+            "integer",
+            "string",
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
+    "success": {
+      "type": "object",
+      "required": [
+        "test"
+      ],
+      "description": "the scene's success test with its parameters; `also` adds more tests that must pass too (e.g. one per object when sorting)",
+      "properties": {
+        "test": {
+          "type": "string"
+        },
+        "also": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "required": [
+              "test"
+            ],
+            "properties": {
+              "test": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": {
+              "type": [
+                "number",
+                "string",
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        }
+      },
+      "additionalProperties": {
+        "type": [
+          "number",
+          "string",
+          "boolean",
+          "null"
+        ]
+      }
+    },
+    "needs_new_blocks": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 200
+      },
+      "maxItems": 6
+    }
+  }
+}

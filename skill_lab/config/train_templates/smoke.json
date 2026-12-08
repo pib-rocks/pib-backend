@@ -1,0 +1,10 @@
+{
+  "template": "smoke",
+  "label": "Smoke test (minutes)",
+  "description": "Checks that the whole pipeline runs end to end. The network will not be useful.",
+  "observation": "cube_cam",
+  "data": {"layouts": 12, "seed0": 1000000, "dart_fraction": 0.5, "dart_sd_rad": [0.003, 0.008], "dart_decay": 0.9, "keep_only_successes": true, "min_ticks": 20},
+  "network": {"width": 128, "depth": 2, "chunk": 10, "history_frames": 8, "history_stride_ticks": 5},
+  "training": {"minutes": 0.5, "batch": 256, "lr": 0.001, "weight_decay": 0.0001, "huber_delta": 1.0, "val_every_seed_mod": 4, "val_seed_rest": 3},
+  "tests": {"layouts": 3, "seed0": 200000, "duration_s": 9.0, "ensemble_k": 0.05}
+}

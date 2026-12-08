@@ -1,0 +1,27 @@
+{
+  "name": "Mug onto the coaster",
+  "feasible": "yes",
+  "feasibility_note": "No listed scene has a mug, so the plan describes the table: one 7 cm mug, 12 cm tall, and a coaster. The side power grip holds cups 4.5-8 cm across.",
+  "scene": "new",
+  "new_scene": {
+    "label": "Mug and coaster",
+    "description": "A white mug in front of pib's right arm and a blue coaster beside it.",
+    "objects": [{"id": "mug", "label": "white mug", "shape": "cup", "size_cm": [7, 12], "mass_g": 120, "colour": "white"}],
+    "places": [{"id": "coaster", "label": "blue coaster", "kind": "coaster", "colour": "blue"}]
+  },
+  "objects": "one mug, one coaster",
+  "version": "advanced",
+  "reuses": ["side power grip of the cup teacher", "carry with the cup's offset in the hand kept"],
+  "phases": [
+    {"name": "Look", "teacher_does": "Moves the arm out of view and lets the head camera average five frames.", "privileged": "none", "check": "the mug is seen"},
+    {"name": "Pick", "teacher_does": "Side power grip 7.5 cm above the mug's bottom, lifted.", "privileged": "true mug pose", "check": "the mug rises with the hand"},
+    {"name": "Place", "teacher_does": "Carries it above the coaster and sets it down.", "privileged": "true mug pose", "check": "the mug stands on the coaster"},
+    {"name": "Release and retreat", "teacher_does": "Opens the hand, backs away and returns to ready.", "privileged": "none", "check": "the mug stays upright"}
+  ],
+  "network_sees": ["head-camera estimate of the mug, with its age", "the coaster's position (a fixture)", "right arm joints as the servos report them", "hand command"],
+  "randomize": ["mug position and heading", "friction and mass", "servo flaws (measured ranges)", "camera errors", "small pushes on half the demonstrations"],
+  "success_test": "The mug stands upright on the coaster.",
+  "estimates_h": {"teacher": 0.1, "data": 1.0, "training": 0.4, "tests": 0.2},
+  "risks": ["A heavy mug makes the arm sag."],
+  "needs_new_blocks": []
+}

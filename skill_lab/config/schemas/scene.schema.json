@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "scene.schema.json",
+  "title": "A table scene described in words, for the twin (objects as shapes, places on the table)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["label", "objects"],
+  "properties": {
+    "label": {"type": "string", "minLength": 3, "maxLength": 60},
+    "description": {"type": "string", "maxLength": 500},
+    "layout": {"type": "string", "enum": ["fixed", "anywhere"], "description": "anywhere: the objects start anywhere pib's right hand reaches, at any heading, and the pads move to new spots every layout (the network is told where each pad is); fixed (default): pib's usual start area and pad spots"},
+    "objects": {
+      "type": "array", "minItems": 1, "maxItems": 6,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "label", "shape"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,30}$"},
+          "label": {"type": "string", "minLength": 2, "maxLength": 60},
+          "shape": {"type": "string", "enum": ["box", "cylinder", "sphere", "cup", "bowl"],
+                    "description": "cup and bowl are open containers (walls and a bottom)"},
+          "size_cm": {"type": "array", "items": {"type": "number", "minimum": 0.5, "maximum": 60},
+                      "minItems": 1, "maxItems": 3,
+                      "description": "box: [length, width, height] or [edge]; cylinder, cup, bowl: [diameter, height]; sphere: [diameter]"},
+          "mass_g": {"type": "number", "minimum": 1, "maximum": 5000},
+          "colour": {"type": "string", "maxLength": 20, "description": "a colour name (red, green, blue, yellow, ...) or #rrggbb"},
+          "start": {"type": "string", "enum": ["upright", "upside_down", "on_side"]},
+          "start_on": {"type": ["string", "null"], "description": "id of an object this one starts on top of"},
+          "fixed": {"type": "boolean", "description": "part of the table setup (a bowl, a stand): it does not move"},
+          "from_scan": {"type": ["string", "null"], "description": "id of an object scan from pib's camera: shape, size and colour come from it"},
+          "pattern": {"type": "string", "enum": ["plain", "dice"], "description": "dice: white pips on every face, as on a die (a box only)"}
+        }
+      }
+    },
+    "places": {
+      "type": "array", "maxItems": 4,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "label", "kind"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,30}$"},
+          "label": {"type": "string", "minLength": 2, "maxLength": 60},
+          "kind": {"type": "string", "enum": ["pad", "coaster", "on_object", "in_object"],
+                   "description": "pad: a square mark on the table; coaster: a round mark; on_object: on top of an object; in_object: inside a cup or bowl"},
+          "object": {"type": ["string", "null"], "description": "for on_object and in_object: the object id"},
+          "colour": {"type": "string", "maxLength": 20},
+          "size_cm": {"type": "number", "minimum": 3, "maximum": 20, "description": "pad edge or coaster diameter"}
+        }
+      }
+    }
+  }
+}

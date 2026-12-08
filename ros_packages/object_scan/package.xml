@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>object_scan</name>
+  <version>0.1.0</version>
+  <description>Guided object scan with pib's OAK-D Lite: size, shape, colour and camera scatter of one object, for the twin. Uses the camera node's services only.</description>
+  <maintainer email="info@pib.rocks">pib.rocks</maintainer>
+  <license>MIT</license>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>std_srvs</exec_depend>
+  <exec_depend>datatypes</exec_depend>
+  <test_depend>python3-pytest</test_depend>
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
