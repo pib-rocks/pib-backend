@@ -86,6 +86,10 @@ def controller_factory(monkeypatch):
         ProxyRunProgramResult=object,
         ButtonColor=object,
     )
+    # PR-1439 adds this runtime import to the production module; keep the
+    # isolated unit test independent of a ROS installation.
+    _module(monkeypatch, "std_srvs")
+    _module(monkeypatch, "std_srvs.srv", Empty=object)
 
     assignments = {"uid-a": "program-a", "uid-b": "program-b"}
     api_client = SimpleNamespace(
@@ -258,3 +262,28 @@ def test_error_on_one_button_does_not_change_other_running_button(controller_fac
     timers[0].fire()
 
     assert colors["uid-b"] == module.GREEN_COLOR
+
+
+def test_second_press_does_not_start_duplicate_while_first_is_pending(
+    controller_factory,
+):
+    module, make_controller, _ = controller_factory
+    controller, colors, _ = make_controller()
+    start_requests = []
+
+    def call_async(request):
+        start_requests.append(request)
+        return FakeFuture(SimpleNamespace(proxy_goal_id="goal-a"))
+
+    controller.start_program_client = SimpleNamespace(call_async=call_async)
+
+    controller.on_button_state_changed(
+        "uid-a", module.BrickletRGBLEDButton.BUTTON_STATE_PRESSED
+    )
+    controller.on_button_state_changed(
+        "uid-a", module.BrickletRGBLEDButton.BUTTON_STATE_PRESSED
+    )
+
+    assert len(start_requests) == 1
+    assert controller.starting_uids == {"uid-a"}
+    assert colors["uid-a"] == module.GREEN_COLOR

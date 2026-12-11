@@ -190,6 +190,11 @@ class RGBButtonControl(Node):
             if running_goal_id:
                 self.stop_program(running_goal_id, uid)
                 return
+            if uid in self.starting_uids:
+                self.get_logger().info(
+                    f"Program start already pending for button with UID {uid}."
+                )
+                return
 
             self.load_button_programs()
             program_number = self.uid_to_program.get(uid)
