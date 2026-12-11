@@ -11,7 +11,7 @@ from datatypes.msg import ButtonColor
 from pib_api_client import button_programs_client
 from button_service.srv import SetButtonManualOverride
 
-ERROR_COLOR_DURATION_SECONDS = 2.0  # how long red stays before reverting to blue
+ERROR_COLOR_DURATION_SECONDS = 2.0  # how long red stays before reverting to idle
 BLUE_COLOR = (0, 0, 255)  # blue color for idle state
 GREEN_COLOR = (0, 255, 0)  # green color for program running state
 RED_COLOR = (255, 0, 0)  # red color for error state
@@ -60,6 +60,8 @@ class RGBButtonControl(Node):
 
         # maps proxy_goal_id -> uid
         self.goal_to_uid: dict[str, str] = {}
+        self.starting_uids: set[str] = set()
+        self.error_timers: dict[str, object] = {}
 
         # maps uid -> (r,g,b) for manual override colors (set via Blockly)
         self.sticky_colors: dict[str, tuple[int, int, int]] = {}
@@ -144,17 +146,38 @@ class RGBButtonControl(Node):
         if uid not in self.goal_to_uid.values():
             self.set_button_color(uid, r, g, b)
 
+    def _cancel_error_timer(self, uid: str) -> None:
+        timer = self.error_timers.pop(uid, None)
+        if timer is not None:
+            self.destroy_timer(timer)
+
     def program_result_callback(self, msg: ProxyRunProgramResult) -> None:
-        """Set button color to red on error (temporary), blue on success."""
+        """Set button red on failure, then restore its current idle color."""
         uid = self.goal_to_uid.pop(msg.proxy_goal_id, None)
         if not uid:
             return
 
         if msg.exit_code != 0:
+            self._cancel_error_timer(uid)
             self.set_button_color(uid, *RED_COLOR)
             self.get_logger().warning(
                 f"Program failed for UID {uid}, exit_code={msg.exit_code}"
             )
+
+            error_timer = None
+
+            def revert_to_idle(u=uid):
+                if self.error_timers.get(u) is not error_timer:
+                    return
+                self.error_timers.pop(u, None)
+                self.destroy_timer(error_timer)
+                if u not in self.starting_uids and u not in self.goal_to_uid.values():
+                    self.restore_idle_color(u)
+
+            error_timer = self.create_timer(
+                ERROR_COLOR_DURATION_SECONDS, revert_to_idle
+            )
+            self.error_timers[uid] = error_timer
         else:
             self.restore_idle_color(uid)
             self.get_logger().info(f"Program finished successfully for UID {uid}")
@@ -166,6 +189,11 @@ class RGBButtonControl(Node):
             running_goal_id = self.get_running_goal_id(uid)
             if running_goal_id:
                 self.stop_program(running_goal_id, uid)
+                return
+            if uid in self.starting_uids:
+                self.get_logger().info(
+                    f"Program start already pending for button with UID {uid}."
+                )
                 return
 
             self.load_button_programs()
@@ -220,16 +248,42 @@ class RGBButtonControl(Node):
     def start_program(self, program_number: str, uid: str) -> None:
         request = ProxyRunProgramStart.Request()
         request.program_number = program_number
+        self._cancel_error_timer(uid)
+        self.starting_uids.add(uid)
         self.set_button_color(uid, *GREEN_COLOR)
-        future: Future = self.start_program_client.call_async(request)
+        try:
+            future: Future = self.start_program_client.call_async(request)
+        except Exception as e:
+            self.starting_uids.discard(uid)
+            if uid not in self.goal_to_uid.values():
+                self.restore_idle_color(uid)
+            self.get_logger().error(
+                f"Failed to start program for UID {uid}: {str(e)}"
+            )
+            raise
 
         def on_response(fut: Future):
-            response = fut.result()
+            try:
+                response = fut.result()
+            except Exception as e:
+                self.starting_uids.discard(uid)
+                if uid not in self.goal_to_uid.values():
+                    self.restore_idle_color(uid)
+                self.get_logger().error(
+                    f"Failed to start program for UID {uid}: {str(e)}"
+                )
+                return
             if response:
                 self.goal_to_uid[response.proxy_goal_id] = uid
+                self.starting_uids.discard(uid)
                 self.get_logger().info(
-                    f"Started program {program_number} for UID {uid}, proxy_goal_id={response.proxy_goal_id}"
+                    f"Started program {program_number} for button with UID {uid}, "
+                    f"proxy_goal_id={response.proxy_goal_id}"
                 )
+            else:
+                self.starting_uids.discard(uid)
+                if uid not in self.goal_to_uid.values():
+                    self.restore_idle_color(uid)
 
         future.add_done_callback(on_response)
 
@@ -258,8 +312,12 @@ class RGBButtonControl(Node):
         """Periodically updates button colors based on current program assignments."""
         self.load_button_programs()
         for uid in self.rgb_led_bricklets:
-            if uid in self.goal_to_uid.values():
-                continue  # don't override color while program is running
+            if (
+                uid in self.starting_uids
+                or uid in self.goal_to_uid.values()
+                or uid in self.error_timers
+            ):
+                continue  # preserve transient button status colors
             if uid in self.sticky_colors:
                 self.set_button_color(uid, *self.sticky_colors[uid])
                 continue
