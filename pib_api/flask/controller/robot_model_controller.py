@@ -10,7 +10,9 @@ def _not_installed_response():
         jsonify(
             {
                 "error": "no robot model installed",
-                "hint": "run tools/install_robot_model.py",
+                "hint": (
+                    "run tools/install_robot_model.py --variant <hardware variant>"
+                ),
             }
         ),
         404,
@@ -61,6 +63,25 @@ def get_manifest():
     return response
 
 
+@bp.route("/variants", methods=["GET"])
+def get_variants():
+    """The installed variant bundles and the one this robot serves.
+
+    A robot can carry more than one model release (an advanced and an edu robot differ
+    in their motor layout, not in their shell); the console picks neither - it reads
+    which one is active here and falls back to the served model.
+    """
+    installed = rms.installed_variants()
+    active = rms.active_variant()
+    return jsonify(
+        {
+            "variants": installed,
+            "active": active if active in installed else None,
+            "served": rms.served_variant(),
+        }
+    )
+
+
 @bp.route("/model.json", methods=["GET"])
 def get_model_json():
     return _send_installed_file("model.json", mimetype="application/json")
@@ -68,6 +89,20 @@ def get_model_json():
 
 @bp.route("/mapping.json", methods=["GET"])
 def get_mapping_json():
+    if not rms.is_installed():
+        return _not_installed_response()
+    path = rms.file_path("mapping.json")
+    if path is None:
+        # The native model needs no mapping; the manifest carries the joint sets instead.
+        return (
+            jsonify(
+                {
+                    "error": "the installed robot model has no mapping",
+                    "hint": "read jointNames and jointKeys from /robot-model/manifest.json",
+                }
+            ),
+            404,
+        )
     return _send_installed_file("mapping.json", mimetype="application/json")
 
 

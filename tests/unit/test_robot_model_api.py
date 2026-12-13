@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from app.app import db
 from service import robot_model_service as rms
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -234,3 +235,150 @@ def test_manifest_reports_integrity_mismatch(app, robot_model_dir):
         body = client.get("/robot-model/manifest.json").get_json()
 
     assert body["integrity"] == "mismatch"
+
+
+def _write_native_tree(root: Path, version: str = "v-native-test") -> Path:
+    """A bundle shaped like the native model: 44 joints, 26 of them driven, no mapping."""
+    catalogue = json.loads(
+        (REPO_ROOT / "pib_api" / "flask" / "joint_catalogue.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    (root / "meshes").mkdir(parents=True, exist_ok=True)
+    (root / "meshes" / "base.glb").write_bytes(b"glb-")
+    joints = [
+        {"name": entry["urdfJoint"], "type": entry["type"]}
+        for entry in catalogue["joints"]
+    ] + [
+        {"name": entry["urdfJoint"], "type": "revolute"}
+        for entry in catalogue["followers"]
+    ]
+    (root / "model.json").write_text(
+        json.dumps(
+            {
+                "name": "pib",
+                "build": "native-build",
+                "links": [{"name": "base"}],
+                "joints": joints,
+            }
+        ),
+        encoding="utf-8",
+    )
+    (root / "version.json").write_text(
+        json.dumps({"version": version}), encoding="utf-8"
+    )
+    return root
+
+
+@pytest.fixture()
+def variant_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, app):
+    """A model root that holds one bundle per variant and an active variant."""
+    from service.system_property_service import HARDWARE_VARIANT_KEY, set_property
+
+    root = tmp_path / "model-root"
+    root.mkdir()
+    _write_native_tree(root / "pib5advanced", version="v-advanced")
+    _write_native_tree(root / "pib5edu", version="v-edu")
+    monkeypatch.setenv("ROBOT_MODEL_DIR", str(root))
+    with app.app_context():
+        set_property(HARDWARE_VARIANT_KEY, "pib5advanced", "command")
+        db.session.commit()
+    rms.clear_manifest_cache()
+    yield root
+    rms.clear_manifest_cache()
+
+
+def test_manifest_works_without_mapping(app, variant_root):
+    with app.test_client() as client:
+        response = client.get("/robot-model/manifest.json")
+
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["variant"] == "pib5advanced"
+    assert body["files"] == {
+        "model": "/robot-model/model.json",
+        "mapping": None,
+    }
+    # The count in the model, not the number of driven joints.
+    assert body["joints"] == 44
+    assert body["modelJoints"] == 44
+    assert len(body["jointNames"]) == 26
+    assert len(body["jointKeys"]) == 26
+    assert all(name.startswith("dof_") for name in body["jointNames"])
+    assert body["mappingSha256"] is None
+    assert body["integrity"] == "ok"
+
+
+def test_native_manifest_names_the_release_joint_keys(app, variant_root):
+    catalogue = json.loads(
+        (REPO_ROOT / "pib_api" / "flask" / "joint_catalogue.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    with app.test_client() as client:
+        body = client.get("/robot-model/manifest.json").get_json()
+
+    assert set(body["jointKeys"]) == {entry["key"] for entry in catalogue["joints"]}
+    assert set(body["jointNames"]) == {
+        entry["urdfJoint"] for entry in catalogue["joints"]
+    }
+    assert set(body["motors"]) == set(body["jointKeys"])
+
+
+def test_variants_endpoint_reports_installed_and_active(app, variant_root):
+    with app.test_client() as client:
+        response = client.get("/robot-model/variants")
+
+    assert response.status_code == 200
+    assert response.get_json() == {
+        "variants": ["pib5advanced", "pib5edu"],
+        "active": "pib5advanced",
+        "served": "pib5advanced",
+    }
+
+
+def test_variants_endpoint_is_empty_without_an_install(app, empty_robot_model_dir):
+    with app.test_client() as client:
+        body = client.get("/robot-model/variants").get_json()
+
+    assert body["variants"] == []
+    assert body["active"] is None
+    assert body["served"] is None
+
+
+def test_mapping_route_explains_a_native_bundle(app, variant_root):
+    with app.test_client() as client:
+        response = client.get("/robot-model/mapping.json")
+
+    assert response.status_code == 404
+    body = response.get_json()
+    assert body["error"] == "the installed robot model has no mapping"
+    assert "manifest.json" in body["hint"]
+
+
+def test_the_active_variant_directory_is_served(
+    app, variant_root, monkeypatch: pytest.MonkeyPatch
+):
+    from service.system_property_service import HARDWARE_VARIANT_KEY, set_property
+
+    with app.app_context():
+        set_property(HARDWARE_VARIANT_KEY, "pib5edu", "command")
+        db.session.commit()
+    rms.clear_manifest_cache()
+
+    with app.test_client() as client:
+        body = client.get("/robot-model/manifest.json").get_json()
+
+    assert body["variant"] == "pib5edu"
+    assert body["version"] == "v-edu"
+
+
+def test_a_variant_directory_without_a_bundle_is_not_offered(app, variant_root):
+    _write_native_tree(variant_root / "pib5museum")
+    (variant_root / "pib5museum" / "version.json").unlink()
+    rms.clear_manifest_cache()
+
+    with app.test_client() as client:
+        body = client.get("/robot-model/variants").get_json()
+
+    assert body["variants"] == ["pib5advanced", "pib5edu"]
