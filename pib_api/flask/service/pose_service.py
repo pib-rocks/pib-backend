@@ -126,6 +126,55 @@ def delete_pose(pose_id: str) -> None:
     db.session.flush()
 
 
+def delete_all_poses_for_install() -> Dict[str, Any]:
+    """Delete every pose as part of installing a robot model.
+
+    A pose records joint positions in the geometry of the model it was recorded against.
+    Replacing that model makes every stored pose meaningless, so an install clears them
+    instead of serving positions the new robot cannot reach.
+
+    This is the one caller that is allowed to delete a pose a program still references:
+    the refusal in ``delete_pose`` protects a re-record from leaving a program pointing at
+    a pose that no longer exists, but an install is expected to remove that pose. The
+    programs are therefore reported, not refused - the startup pose a program asks for is
+    absent afterwards, which the program run handles. Each deletion is logged with the
+    programs that referenced the pose.
+
+    Does not commit: the installer owns the transaction and has to roll the deletion back
+    together with the file swap.
+    """
+    from model.program_model import Program
+
+    poses = Pose.query.order_by(Pose.name).all()
+    programs = [program for program in Program.query.all() if program.code_visual]
+    deleted: List[Dict[str, Any]] = []
+    for pose in poses:
+        referencing = sorted(
+            program.name
+            for program in programs
+            if pose.pose_id and pose.pose_id in program.code_visual
+        )
+        deleted.append({"name": pose.name, "programs": referencing})
+        if referencing:
+            logger.info(
+                "install: deleted pose %r (id %s) referenced by program(s) %s",
+                pose.name,
+                pose.pose_id,
+                ", ".join(referencing),
+            )
+        else:
+            logger.info("install: deleted pose %r (id %s)", pose.name, pose.pose_id)
+        db.session.delete(pose)
+
+    db.session.flush()
+    logger.info(
+        "install: deleted %d pose(s); %d of them were referenced by a program",
+        len(deleted),
+        sum(1 for entry in deleted if entry["programs"]),
+    )
+    return {"deleted": len(deleted), "poses": deleted}
+
+
 def _create_motor_position(
     motor_position_dto: dict[str, Any], limits: Dict[str, Tuple[int, int]]
 ) -> MotorPosition:

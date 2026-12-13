@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""Download or unpack a pib-3d web asset zip into ROBOT_MODEL_DIR."""
+"""Install a pib-3d web asset zip as the robot model of one hardware variant.
+
+A robot carries one model bundle per hardware variant under ``ROBOT_MODEL_DIR``
+(``<root>/<variant>``); the API serves the bundle of the variant the robot is set to.
+The bundle is validated against the release joint catalogue, then swapped in and - unless
+``--skip-db`` is given - the joint definition, the variant bindings and the pose reset
+are written in the same transaction, so a failure leaves the previous bundle active.
+"""
 
 from __future__ import annotations
 
@@ -13,10 +20,12 @@ import tempfile
 import urllib.request
 import zipfile
 
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FLASK_DIR = os.path.join(REPO_ROOT, "pib_api", "flask")
+
 
 def _default_dest() -> str:
-    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    base = os.path.join(repo_root, "pib_api", "flask", "robot_model")
+    base = os.path.join(FLASK_DIR, "robot_model")
     return os.getenv("ROBOT_MODEL_DIR", base)
 
 
@@ -34,16 +43,15 @@ def _content_root(extracted: str) -> str:
 
 
 def _validate_tree(root: str) -> tuple[int, str]:
+    """Layout only: the pre-variant install kept whatever joints the release shipped."""
     version_path = os.path.join(root, "version.json")
     model_path = os.path.join(root, "model.json")
-    mapping_path = os.path.join(root, "mapping.json")
     meshes_dir = os.path.join(root, "meshes")
     missing = [
         name
         for name, path in (
             ("version.json", version_path),
             ("model.json", model_path),
-            ("mapping.json", mapping_path),
         )
         if not os.path.isfile(path)
     ]
@@ -89,6 +97,11 @@ def _atomic_replace(dest: str, bundle_root: str) -> None:
 
 
 def install_from_zip(zip_path: str, dest: str, expected_sha256: str | None) -> None:
+    """Install into ``dest`` itself, without a variant directory.
+
+    This is the layout of an installation from before the variant directories and is kept
+    for a bundle handed to this tool by hand. It writes no database.
+    """
     zip_path = os.path.abspath(zip_path)
     if not os.path.isfile(zip_path):
         raise SystemExit(f"zip not found: {zip_path}")
@@ -117,6 +130,60 @@ def install_from_zip(zip_path: str, dest: str, expected_sha256: str | None) -> N
         raise
 
 
+def install_for_variant(
+    zip_path: str,
+    dest_root: str,
+    variant: str,
+    *,
+    seed_db: bool,
+    expected_sha256: str | None,
+) -> int:
+    """Install ``<dest_root>/<variant>`` and, unless skipped, seed the database."""
+    if FLASK_DIR not in sys.path:
+        sys.path.insert(0, FLASK_DIR)
+    from service.install_service import (  # noqa: PLC0415 - needs the path above
+        BundleValidationError,
+        InstallFailedError,
+        install_bundle,
+    )
+
+    try:
+        result = install_bundle(
+            zip_path,
+            dest_root,
+            variant,
+            seed_db=seed_db,
+            expected_sha256=expected_sha256,
+        )
+    except BundleValidationError as error:
+        print(f"invalid bundle: {error}", file=sys.stderr)
+        return 1
+    except InstallFailedError as error:
+        print(error, file=sys.stderr)
+        return 1
+
+    print(
+        f"installed robot model {result['version']} for variant {result['variant']} "
+        f"({result['joints']} joints, {result['meshes']} meshes) -> "
+        f"{result['destination']}"
+    )
+    if not seed_db:
+        print("database untouched (--skip-db)")
+        return 0
+
+    joints = result["database"]["joints"]
+    print(
+        f"variant {result['variant']}: "
+        f"{joints['definitions']['created']} joint definitions created, "
+        f"{joints['definitions']['updated']} updated; "
+        f"{joints['bindings']['created']} variant bindings created, "
+        f"{joints['bindings']['updated']} updated; "
+        f"{joints['calibrations']['preserved']} calibrations preserved"
+    )
+    print(f"poses deleted: {result['database']['poses']['deleted']}")
+    return 0
+
+
 def download_to_temp(url: str) -> str:
     fd, path = tempfile.mkstemp(prefix="robot_model_", suffix=".zip")
     os.close(fd)
@@ -138,7 +205,24 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--dest",
         default=None,
-        help=f"Install directory (default: {_default_dest()})",
+        help=(
+            "Model root; the bundle goes into <dest>/<variant> "
+            f"(default: {_default_dest()})"
+        ),
+    )
+    parser.add_argument(
+        "--variant",
+        default=None,
+        help=(
+            "Hardware variant the bundle is for, e.g. pib5advanced. Without it the zip is "
+            "installed into --dest itself (the layout from before the variant "
+            "directories) and no database is written."
+        ),
+    )
+    parser.add_argument(
+        "--skip-db",
+        action="store_true",
+        help="Install the files only; do not seed joints or delete poses",
     )
     args = parser.parse_args(argv)
     dest = args.dest or _default_dest()
@@ -150,7 +234,19 @@ def main(argv: list[str] | None = None) -> int:
             zip_path = temp_zip
         else:
             zip_path = args.from_zip
+        if args.variant:
+            return install_for_variant(
+                zip_path,
+                dest,
+                args.variant,
+                seed_db=not args.skip_db,
+                expected_sha256=args.sha256,
+            )
         install_from_zip(zip_path, dest, args.sha256)
+        print(
+            "note: installed without a variant directory; pass --variant to install "
+            "the bundle for one hardware variant and seed the joint data"
+        )
     except SystemExit as exc:
         print(exc, file=sys.stderr)
         return 1
