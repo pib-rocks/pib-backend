@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass
 from typing import Callable, Optional
@@ -12,8 +13,22 @@ from voice_assistant.turn_latency import format_event
 STATE_RUNNING = "running"
 STATE_CANCELLED = "cancelled"
 STATE_COMPLETED = "completed"
+STATE_FAILED = "failed"
 STATE_REPLACED = "replaced"
 STATE_QUEUED = "queued"
+
+_SECRET_PATTERN = re.compile(
+    r"(?i)(?:bearer\s+\S+|\b(?:pbc|gsk|csk|sk|AIza)[A-Za-z0-9_\-]{6,})"
+)
+_REASON_LIMIT = 200
+
+
+def sanitize_turn_error(error: object) -> str:
+    """Single-line, secret-free error summary for ``turn_state=failed`` (PR-2364)."""
+    raw = str(error or "").splitlines()[0] if str(error or "").strip() else ""
+    cleaned = _SECRET_PATTERN.sub("[redacted]", raw).strip()
+    return cleaned[:_REASON_LIMIT]
+
 
 # ``SendChatMessage`` / ``CancelChatTurn`` status_reason when successful is false.
 REASON_TURN_IN_PROGRESS = "turn_in_progress"

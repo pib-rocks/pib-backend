@@ -4,7 +4,10 @@ from service import marimo_service
 
 
 @pytest.fixture
-def client():
+def client(tmp_path, monkeypatch):
+    notebooks_dir = tmp_path / "notebooks"
+    notebooks_dir.mkdir()
+    monkeypatch.setattr(marimo_service, "NOTEBOOKS_DIR", str(notebooks_dir))
     app.config["TESTING"] = True
     with app.test_client() as client:
         yield client
