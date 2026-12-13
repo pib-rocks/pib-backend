@@ -145,13 +145,87 @@ def test_clear_container_logs(client):
                 assert "cleared" in data["message"]
 
 
-def test_purge_docker(client):
+def _write_deployment_state(tmp_path):
+    """Seed the saved Compose recovery state the purge protects images for."""
+    update_dir = tmp_path / "update"
+    update_dir.mkdir(exist_ok=True)
+    document = {
+        "schemaVersion": 1,
+        "projects": [
+            {
+                "name": "pib-backend",
+                "composeConfig": {
+                    "services": {
+                        "flask": {"image": "registry.example/pib/backend:v2.0.0"}
+                    }
+                },
+            },
+            {
+                "name": "cerebra",
+                "composeConfig": {
+                    "services": {
+                        "app": {"image": "registry.example/pib/cerebra:v2.0.0"}
+                    }
+                },
+            },
+        ],
+    }
+    (update_dir / "deployments.json").write_text(json.dumps(document), encoding="utf-8")
+    return update_dir
+
+
+def _prune_engine(calls):
+    """Answer each Docker Engine endpoint with the shape the purge validates."""
+
+    def _request(method, path, payload=None, timeout=10.0):
+        calls.append(path)
+        endpoint = path.split("?", 1)[0]
+        if endpoint in ("/containers/json", "/images/json"):
+            return 200, b"[]"
+        return 200, json.dumps({"SpaceReclaimed": 0}).encode("utf-8")
+
+    return _request
+
+
+def test_purge_docker(client, monkeypatch, tmp_path):
+    update_dir = _write_deployment_state(tmp_path)
+    monkeypatch.setenv("PIB_UPDATE_DIR", str(update_dir))
+    calls = []
     with patch(
         "service.docker_admin_service._docker_request",
-        return_value=(200, json.dumps({"ContainersDeleted": []}).encode("utf-8")),
+        side_effect=_prune_engine(calls),
     ):
         response = client.post("/docker/admin/purge")
         assert response.status_code == 200
         data = response.get_json()
         assert data["status"] == "success"
         assert "completed" in data["message"]
+        assert data["errors"] is None
+
+    assert "/containers/prune" in calls
+    assert "/volumes/prune" in calls
+    assert "/networks/prune" in calls
+    assert any(path.startswith("/build/prune") for path in calls)
+    assert "/containers/json?all=false" in calls
+    assert "/images/json?all=true" in calls
+    assert any(path.startswith("/images/prune?filters=") for path in calls)
+
+
+def test_purge_docker_reports_partial_without_recovery_state(
+    client, monkeypatch, tmp_path
+):
+    update_dir = tmp_path / "update"
+    update_dir.mkdir()
+    assert not (update_dir / "deployments.json").exists()
+    monkeypatch.setenv("PIB_UPDATE_DIR", str(update_dir))
+    calls = []
+    with patch(
+        "service.docker_admin_service._docker_request",
+        side_effect=_prune_engine(calls),
+    ):
+        response = client.post("/docker/admin/purge")
+        assert response.status_code == 200
+        data = response.get_json()
+        assert data["status"] == "partial"
+        assert data["errors"]
+        assert any(error.startswith("images:") for error in data["errors"])
