@@ -144,8 +144,7 @@ def load_catalogue(
         )
 
     entries = [
-        _joint_entry(index, entry, catalogue_path)
-        for index, entry in enumerate(joints)
+        _joint_entry(index, entry, catalogue_path) for index, entry in enumerate(joints)
     ]
 
     seen_keys: dict[str, int] = {}
@@ -399,9 +398,7 @@ def seed_variant_bindings(session, path: Path | str | None = None) -> dict[str, 
     return _upsert_bindings(session, _binding_payloads(definitions))
 
 
-def seed_joint_calibration(
-    session, path: Path | str | None = None
-) -> dict[str, int]:
+def seed_joint_calibration(session, path: Path | str | None = None) -> dict[str, int]:
     """Add the nominal calibration rows that are missing; keep the measured ones."""
     definitions = _definition_payloads(path)
     _upsert_definitions(session, definitions)

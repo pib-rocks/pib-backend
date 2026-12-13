@@ -293,9 +293,7 @@ def test_a_narrowed_motor_range_reaches_the_binding(app_ctx):
 
 
 def test_polarity_only_ever_is_one_or_minus_one(app_ctx):
-    polarities = {
-        binding.polarity for binding in VariantBinding.query.all()
-    }
+    polarities = {binding.polarity for binding in VariantBinding.query.all()}
     assert polarities == {-1, 1}
 
 
