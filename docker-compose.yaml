@@ -219,6 +219,10 @@ services:
       - motors
     volumes:
       - /dev/:/dev/
+      # The joint tables live in the backend database. The driver reads them
+      # read-only: the backend owns the data, the node only derives motor commands
+      # and joint angles from it.
+      - /home/pib/app/data:/data:ro
     device_cgroup_rules:
       - "c 166:* rmw"
       - "c 188:* rmw"
@@ -231,6 +235,7 @@ services:
       - PIB_BLOCKLY_SERVER_URL=http://pib-blockly-server:2442
       - TINKERFORGE_HOST=host.docker.internal
       - TINKERFORGE_PORT=4223
+      - PIB_JOINT_DB_PATH=/data/pibdata.db
     restart: always
     logging:
       driver: "json-file"

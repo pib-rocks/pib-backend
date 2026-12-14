@@ -4,7 +4,7 @@ from rclpy.node import Node
 from pib_motors.motor import Motor
 from datatypes.srv import ApplyJointTrajectory
 from pib_api_client import motor_client, pose_client
-from pib_motors.units import centideg_to_rad
+from pib_motors.joint_table import JointTable, JointTableError
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 
@@ -17,9 +17,17 @@ class StartupPoseExecutor:
     ALL_MOTORS_TIMEOUT: float = 15.0  # Limit: max wait for all motors combined
     WAIT_INTERVAL: float = 0.01
 
-    def __init__(self, node: Node, motors: list[Motor]):
+    def __init__(
+        self,
+        node: Node,
+        motors: list[Motor],
+        joint_table: JointTable | None = None,
+    ):
         self.node = node
         self.motors = motors
+        # The pose is stored in motor centidegrees; the node takes joint radians, so the
+        # table is what relates the two. Without it no pose position can be sent.
+        self.joint_table = joint_table
 
     def execute(self) -> bool:
         motor_positions = self._load_startup_pose()
@@ -58,6 +66,37 @@ class StartupPoseExecutor:
 
         return motor_positions["motorPositions"]
 
+    def _joint_radians_for(self, motor: Motor, position_centideg: int) -> float | None:
+        """The joint angle a stored motor centidegree stands for, or ``None``.
+
+        ``None`` means the pose cannot be sent for this motor - no joint table, no
+        row for the motor, an unverified calibration, or a position outside a
+        calibrated curve - so the caller skips it and startup carries on instead of
+        aborting the node.
+        """
+        table = self.joint_table
+        if table is None:
+            self.node.get_logger().error(
+                f"Skipping motor '{motor.name}' in the startup pose: no joint table "
+                "is available to convert its stored motor position"
+            )
+            return None
+        try:
+            joint = table.joint(motor.name)
+            if not joint.calibration.verified:
+                self.node.get_logger().error(
+                    f"Skipping motor '{motor.name}' in the startup pose: joint "
+                    f"'{joint.key}' is not verified"
+                )
+                return None
+            radians = table.motor_to_joint_rad(joint.key, position_centideg)
+        except JointTableError as error:
+            self.node.get_logger().error(
+                f"Skipping motor '{motor.name}' in the startup pose: {error}"
+            )
+            return None
+        return radians
+
     def _backup_motor_settings(self) -> dict[str, dict[str, Any]]:
         original_settings = {}
         for motor in self.motors:
@@ -95,11 +134,15 @@ class StartupPoseExecutor:
                 )
                 continue
 
+            joint_radians = self._joint_radians_for(motor, int(position))
+            if joint_radians is None:
+                continue
+
             # 1. set position with reduced speed but motor turned off
             jt = JointTrajectory()
             jt.joint_names = [motor_name]
             point = JointTrajectoryPoint()
-            point.positions.append(centideg_to_rad(int(position)))
+            point.positions.append(joint_radians)
             jt.points.append(point)
 
             req = ApplyJointTrajectory.Request()

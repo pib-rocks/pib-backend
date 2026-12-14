@@ -18,6 +18,12 @@ MOTOR_CONTROL_PATH = MOTORS_PKG / "motors" / "motor_control.py"
 
 if str(PIB_MOTORS_ROOT) not in sys.path:
     sys.path.insert(0, str(PIB_MOTORS_ROOT))
+# ``motor_control`` also imports the ``motors`` package next to it.
+if str(MOTORS_PKG) not in sys.path:
+    sys.path.insert(0, str(MOTORS_PKG))
+
+# The node's command path needs a joint table; this file's motors are its own names.
+from test_motor_control_joint_space import StubJointTable  # noqa: E402
 
 
 def _module(name: str, **attributes: object) -> types.ModuleType:
@@ -353,6 +359,7 @@ def test_publish_joint_states_falls_back_to_connected_tinkerforge_motors(monkeyp
     published = []
     node = SimpleNamespace(
         _motor_power_is_off=lambda: False,
+        joint_table=StubJointTable(["elbow_left", "index_left_stretch"]),
         joint_state_publisher=SimpleNamespace(
             publish=lambda msg: published.append(msg)
         ),
@@ -369,7 +376,7 @@ def test_publish_joint_states_falls_back_to_connected_tinkerforge_motors(monkeyp
 
     assert len(published) == 1
     msg = published[0]
-    assert list(msg.name) == ["elbow_left", "index_left_stretch"]
+    assert list(msg.name) == ["dof_elbow_left", "dof_index_left_stretch"]
     assert math.isclose(msg.position[0], math.radians(30.0), rel_tol=1e-6)
     assert math.isclose(msg.position[1], math.radians(-90.0), rel_tol=1e-6)
 
@@ -394,6 +401,7 @@ def test_publish_joint_states_gates_perf_trace_sweep_behind_env(monkeypatch):
     logged = []
     node = SimpleNamespace(
         _motor_power_is_off=lambda: False,
+        joint_table=StubJointTable(["turn_head_motor"]),
         joint_state_publisher=SimpleNamespace(publish=lambda _msg: None),
         get_clock=lambda: SimpleNamespace(
             now=lambda: SimpleNamespace(
@@ -450,6 +458,7 @@ def test_publish_joint_states_caches_stationary_bricklet_positions_between_recon
     published = []
     node = SimpleNamespace(
         _motor_power_is_off=lambda: False,
+        joint_table=StubJointTable(["elbow_left"]),
         joint_state_publisher=SimpleNamespace(
             publish=lambda msg: published.append(msg)
         ),
