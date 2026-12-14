@@ -50,7 +50,7 @@ def skip_account_live_model_pin(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture()
 def no_live_motion_model(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A reachable robot API must not change what a profile's SOUL.md contains.
+    """No robot body description may change what a profile's SOUL.md contains.
 
     ``motion_model_prompt_for_profile`` asks the API for the motion model and
     ``ensure_profile_home`` appends it to SOUL.md. On the robot that API answers on
@@ -58,13 +58,25 @@ def no_live_motion_model(monkeypatch: pytest.MonkeyPatch) -> None:
     compares SOUL.md against ``build_default_soul_text`` failed there while passing
     on a dev host (PR-2176).
 
+    Since PR-2418 the API's own ``soul_service.write_soul`` composes the same robot
+    context into the file it writes, from the motor table rather than the endpoint,
+    so this fixture silences both sides: one robot description, or none.
+
     Deliberately *not* autouse: importing ``pib_api_client`` here would change
-    ``sys.modules`` for the daemon tests that assert on a missing import. The three
+    ``sys.modules`` for the daemon tests that assert on a missing import. The
     SOUL-comparing modules ask for this fixture with ``usefixtures``.
     """
     from pib_api_client import motion_model_client
 
     monkeypatch.setattr(motion_model_client, "get_motion_model", lambda: (False, None))
+
+    try:
+        from service import motion_model_service
+    except Exception:
+        return
+    monkeypatch.setattr(
+        motion_model_service, "get_motion_model", lambda: {"prompt": ""}
+    )
 
 
 @pytest.fixture(autouse=True)

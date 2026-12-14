@@ -474,6 +474,63 @@ def _soul_identity_text(
     return "\n".join(parts) + "\n"
 
 
+#: How a composed SOUL starts. A stored description already carrying one of these
+#: is folded in whole instead of being wrapped in a second identity line.
+_SOUL_IDENTITY_PREFIXES = ("Du bist der humanoide Roboter", "Du bist pib,")
+
+
+def is_composed_soul_text(text: object) -> bool:
+    """True when ``text`` is already a composed SOUL rather than a bare description."""
+    if not isinstance(text, str):
+        return False
+    body = text.strip()
+    return body.startswith(_SOUL_IDENTITY_PREFIXES)
+
+
+def compose_soul_text(
+    *,
+    soul_text: str | None = None,
+    personality_name: str | None = None,
+    robot_context: str | None = None,
+) -> str:
+    """The one SOUL.md text a personality gets, whoever writes the file (PR-2418).
+
+    ``personality_service`` writes ``SOUL.md`` from the API and
+    ``hermes_daemon.ensure_profile_home`` writes it at provision time; an API edit
+    used to drop the identity line and the robot body description that the daemon
+    adds. Both now come through here, so for the same personality the two writers
+    produce the same bytes.
+
+    A text that is already a composed SOUL (starts with the identity line) is
+    re-rendered as-is; anything else is a custom description folded under the
+    personality's own identity line. The MCP tool section is stripped either way.
+
+    A text that already carries the robot block is not given a second one: the
+    SOUL editor hands the whole file back as the description, and composing it
+    again must leave it as it is rather than stack the same ranges twice.
+    """
+    from pib_hermes_config.channel import (
+        ROBOT_CONTEXT_INSTRUCTION,
+        personality_system_prompt,
+    )
+
+    custom = strip_mcp_tools_soul_section(soul_text or "").strip()
+    if ROBOT_CONTEXT_INSTRUCTION in custom:
+        robot_context = None
+    if is_composed_soul_text(custom):
+        return personality_system_prompt(
+            soul_text=custom,
+            robot_context=robot_context,
+            trailing_newline=True,
+        )
+    return personality_system_prompt(
+        personality_name=personality_name or "pib",
+        custom_description=custom or None,
+        robot_context=robot_context,
+        trailing_newline=True,
+    )
+
+
 def build_default_soul_text(
     personality_name: str,
     custom_description: str | None = None,

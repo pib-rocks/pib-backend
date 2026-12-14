@@ -5,9 +5,16 @@ a SOUL.md the agent never read, and the API still reported success. These tests
 fail if the two locations drift apart again.
 """
 
+import pytest
+
 import pib_hermes_config
+from pib_hermes_config import compose_soul_text
 from public_api_client import hermes_agent_client
 from service import soul_service
+
+# SOUL.md carries the robot body description too (PR-2418); keep a live motion
+# model out of the compared text (PR-2176).
+pytestmark = pytest.mark.usefixtures("no_live_motion_model")
 
 
 def test_api_and_agent_agree_on_the_soul_path(tmp_path, monkeypatch):
@@ -23,11 +30,18 @@ def test_api_and_agent_agree_on_the_soul_path(tmp_path, monkeypatch):
 def test_agent_reads_the_soul_the_api_wrote(tmp_path, monkeypatch):
     monkeypatch.setenv("PIB_HERMES_PROFILES_DIR", str(tmp_path))
 
-    soul_service.write_soul("p-9", "Du bist pib.")
+    written_soul = soul_service.write_soul("p-9", "Du bist pib.")
 
     written = hermes_agent_client.soul_path_for("p-9")
     with open(written, encoding="utf-8") as fh:
-        assert fh.read() == "Du bist pib."
+        content = fh.read()
+    # The file is the composition the daemon writes for the same personality.
+    assert content == compose_soul_text(
+        soul_text="Du bist pib.", personality_name="pib"
+    )
+    assert content == written_soul
+    assert content.startswith("Du bist der humanoide Roboter pib.")
+    assert content.rstrip("\n").endswith("Du bist pib.")
 
 
 def test_default_profiles_dir_matches_the_documented_bind_mount(monkeypatch):
