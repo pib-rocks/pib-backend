@@ -22,10 +22,22 @@ def _not_installed_response():
 
 
 def _version_query_matches() -> bool:
-    installed = rms.installed_version()
-    if not installed:
+    """Whether the ``?v=`` token names the installed assets, so they can be immutable.
+
+    A viewer appends the token to every asset URL: ``@pib/robot-view`` uses the model
+    build (``version.json["modelBuild"]``, or ``model.json["build"]`` in an older
+    bundle), while other callers pass the release version. Either token names exactly
+    one installed bundle, so both are safe to cache forever; a missing, empty or
+    unknown token is not.
+    """
+    token = request.args.get("v")
+    if not token:
         return False
-    return request.args.get("v") == installed
+    return token in {
+        value
+        for value in (rms.installed_version(), rms.installed_model_build())
+        if value
+    }
 
 
 def _cache_control_value() -> str:

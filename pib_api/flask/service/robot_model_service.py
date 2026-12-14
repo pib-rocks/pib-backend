@@ -141,6 +141,45 @@ def installed_version(
     return str(version) if version is not None else None
 
 
+def _read_json_object(path: str) -> dict[str, Any] | None:
+    """The JSON object in ``path``, or None when it is missing or unreadable."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            document = json.load(fh)
+    except (OSError, json.JSONDecodeError):
+        return None
+    return document if isinstance(document, dict) else None
+
+
+def _cache_token(value: Any) -> str | None:
+    """A usable cache token: only a non-empty string names a release."""
+    if isinstance(value, str) and value.strip():
+        return value
+    return None
+
+
+def installed_model_build(
+    base: str | None = None, *, variant: str | None = None
+) -> str | None:
+    """The model build id a viewer appends as ``?v=`` to the asset URLs.
+
+    The build id is what ``@pib/robot-view`` puts in the query (``model.json["build"]``),
+    not the release version, so it is the token a cached mesh actually carries. A bundle
+    from a recent install records it in ``version.json``; an older one only has the build
+    in ``model.json``, so that file is the fallback.
+    """
+    root = base if base is not None else robot_model_dir(variant)
+    version_doc = _read_json_object(os.path.join(root, "version.json"))
+    if version_doc is not None:
+        build = _cache_token(version_doc.get("modelBuild"))
+        if build:
+            return build
+    model_doc = _read_json_object(os.path.join(root, "model.json"))
+    if model_doc is not None:
+        return _cache_token(model_doc.get("build"))
+    return None
+
+
 def _release_driven_joints() -> list[tuple[str, str]]:
     """The stable key and the model joint name of the 26 driven joints, in order."""
     try:
