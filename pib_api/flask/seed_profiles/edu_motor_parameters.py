@@ -51,6 +51,7 @@ PIB5EDU_MOTOR_PARAMETER_DEVIATIONS = {
     **MOTOR_PARAMETER_DEVIATIONS,
     "elbow_left": {"upper_endpoint": "min"},
     "shoulder_vertical_left": {"upper_endpoint": "min"},
+    "shoulder_horizontal_left": {"upper_endpoint": "min"},
     "index_right_stretch": INVERTED_FINGER_MOTOR_PARAMETERS,
     "ring_right_stretch": INVERTED_FINGER_MOTOR_PARAMETERS,
     "pinky_right_stretch": INVERTED_FINGER_MOTOR_PARAMETERS,
