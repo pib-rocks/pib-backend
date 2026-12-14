@@ -107,6 +107,17 @@ def test_manifest_shape(app, robot_model_dir):
         assert entry["size"] > 0
 
 
+def test_catalogue_serves_release_joint_set(app):
+    with app.test_client() as client:
+        response = client.get("/robot-model/catalogue.json")
+
+    assert response.status_code == 200
+    body = response.get_json()
+    assert len(body["joints"]) == 26
+    assert len(body["followers"]) == 18
+    assert response.headers["Cache-Control"] == "no-cache"
+
+
 def test_manifest_not_installed(app, empty_robot_model_dir):
     with app.test_client() as client:
         response = client.get("/robot-model/manifest.json")
