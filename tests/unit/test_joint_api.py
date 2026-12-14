@@ -146,7 +146,11 @@ def test_the_nominal_zero_offsets_put_the_servo_centre_mid_travel(advanced):
         assert joints[key]["zeroRad"] == pytest.approx(math.pi / 2)
     for key in ("elbow_left", "elbow_right"):
         assert joints[key]["zeroRad"] == pytest.approx(math.pi / 4)
-    for key in ("tilt_forward_motor", "wrist_left", "index_right_stretch"):
+    for key in ("index_right_stretch", "thumb_left_stretch"):
+        assert joints[key]["zeroRad"] == pytest.approx(math.pi / 4)
+    for key in ("thumb_left_opposition", "thumb_right_opposition"):
+        assert joints[key]["zeroRad"] == pytest.approx(math.pi / 3)
+    for key in ("tilt_forward_motor", "wrist_left"):
         assert joints[key]["zeroRad"] == 0.0
 
 
