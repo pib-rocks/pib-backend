@@ -15,7 +15,8 @@ import time
 import types
 from contextvars import ContextVar
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
+from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 import pytest
@@ -2483,6 +2484,181 @@ def test_prewarm_skips_direct_only_personality_list(monkeypatch, caplog):
     hd.prewarm_default_agent_at_start(fetch_personalities=personalities)
     construct.assert_not_called()
     assert any("no smart personality" in rec.getMessage() for rec in caplog.records)
+
+
+# --- PR-2396: flask-app is a sibling that may still be migrating at boot
+
+
+def _refused():
+    return URLError(ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused"))
+
+
+def test_resolve_prewarm_personality_id_retries_a_refused_connection(monkeypatch):
+    """A boot-time refusal must not disable pre-warming for the whole session."""
+    monkeypatch.delenv(hd.PREWARM_PERSONALITY_ENV, raising=False)
+    fetch = MagicMock(
+        side_effect=[
+            _refused(),
+            ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused"),
+            [{"personalityId": "pers-late", "channel": "smart"}],
+        ]
+    )
+    sleep = MagicMock()
+
+    resolved = hd.resolve_prewarm_personality_id(
+        fetch_personalities=fetch, retry_delay=0.5, sleep_fn=sleep
+    )
+
+    assert resolved == "pers-late"
+    assert fetch.call_count == 3
+    assert sleep.call_args_list == [call(0.5), call(0.5)]
+
+
+def test_resolve_prewarm_personality_id_retries_a_timeout(monkeypatch):
+    monkeypatch.delenv(hd.PREWARM_PERSONALITY_ENV, raising=False)
+    fetch = MagicMock(
+        side_effect=[
+            TimeoutError("timed out"),
+            [{"personalityId": "pers-timeout", "effectiveChannel": "smart"}],
+        ]
+    )
+    sleep = MagicMock()
+
+    resolved = hd.resolve_prewarm_personality_id(
+        fetch_personalities=fetch, retry_delay=1.0, sleep_fn=sleep
+    )
+
+    assert resolved == "pers-timeout"
+    assert fetch.call_count == 2
+    assert sleep.call_args_list == [call(1.0)]
+
+
+def test_resolve_prewarm_personality_id_gives_up_after_its_attempt_budget(caplog):
+    caplog.set_level(logging.INFO)
+    fetch = MagicMock(side_effect=[_refused() for _ in range(4)])
+    sleep = MagicMock()
+
+    resolved = hd.resolve_prewarm_personality_id(
+        fetch_personalities=fetch, attempts=4, retry_delay=0.01, sleep_fn=sleep
+    )
+
+    assert resolved is None
+    assert fetch.call_count == 4
+    # The last failure is not followed by a pointless sleep.
+    assert sleep.call_count == 3
+    assert any(
+        "could not list personalities after 4 attempt(s)" in rec.getMessage()
+        for rec in caplog.records
+    )
+
+
+def test_resolve_prewarm_personality_id_never_retries_an_empty_answer(monkeypatch):
+    """No smart personality is an answer, not a startup race."""
+    monkeypatch.delenv(hd.PREWARM_PERSONALITY_ENV, raising=False)
+    fetch = MagicMock(return_value=[])
+    sleep = MagicMock()
+
+    assert (
+        hd.resolve_prewarm_personality_id(fetch_personalities=fetch, sleep_fn=sleep)
+        is None
+    )
+    assert fetch.call_count == 1
+    sleep.assert_not_called()
+
+
+def test_resolve_prewarm_personality_id_never_retries_a_malformed_answer(monkeypatch):
+    monkeypatch.delenv(hd.PREWARM_PERSONALITY_ENV, raising=False)
+    fetch = MagicMock(side_effect=ValueError("not json"))
+    sleep = MagicMock()
+
+    assert (
+        hd.resolve_prewarm_personality_id(fetch_personalities=fetch, sleep_fn=sleep)
+        is None
+    )
+    assert fetch.call_count == 1
+    sleep.assert_not_called()
+
+
+def test_resolve_prewarm_personality_id_prefers_the_explicit_env(monkeypatch):
+    """The explicit pin needs no API at all, so it never sleeps."""
+    monkeypatch.setenv(hd.PREWARM_PERSONALITY_ENV, "pers-pinned")
+    fetch = MagicMock(side_effect=AssertionError("must not be called"))
+    sleep = MagicMock()
+
+    assert (
+        hd.resolve_prewarm_personality_id(fetch_personalities=fetch, sleep_fn=sleep)
+        == "pers-pinned"
+    )
+    fetch.assert_not_called()
+    sleep.assert_not_called()
+
+
+def test_serve_forever_warms_in_the_background_so_the_port_binds_first(monkeypatch):
+    """Port 8088 must serve while pre-warm retries a migrating flask-app."""
+    prewarm_entered = threading.Event()
+    prewarm_release = threading.Event()
+    serving = threading.Event()
+    prewarm_threads: list[str] = []
+
+    def slow_prewarm():
+        prewarm_threads.append(threading.current_thread().name)
+        prewarm_entered.set()
+        prewarm_release.wait(timeout=10)
+        return True
+
+    class FakeServer:
+        server_address = ("127.0.0.1", 8088)
+
+        def serve_forever(self):
+            # Return immediately: the assertion is about what happened first.
+            serving.set()
+
+        def server_close(self):
+            pass
+
+    monkeypatch.setattr(hd, "create_server", lambda **kwargs: FakeServer())
+    monkeypatch.setattr(hd, "prewarm_default_agent_at_start", slow_prewarm)
+    monkeypatch.setattr(hd, "clear_agent_cache", lambda: None)
+
+    try:
+        hd.serve_forever(port=8088)
+        # serve_forever() returned, so the server served without the pre-warm.
+        assert serving.is_set()
+        assert prewarm_entered.wait(timeout=5), "pre-warm never started"
+        assert prewarm_threads == ["hermes-prewarm"]
+        assert not prewarm_release.is_set()
+    finally:
+        prewarm_release.set()
+
+
+def test_serve_forever_prewarm_thread_is_a_daemon(monkeypatch):
+    recorded: dict[str, object] = {}
+
+    class FakeServer:
+        server_address = ("127.0.0.1", 8088)
+
+        def serve_forever(self):
+            return None
+
+        def server_close(self):
+            pass
+
+    real_thread = threading.Thread
+
+    def spy_thread(*args, **kwargs):
+        recorded.update(kwargs)
+        return real_thread(*args, **kwargs)
+
+    monkeypatch.setattr(hd, "create_server", lambda **kwargs: FakeServer())
+    monkeypatch.setattr(hd, "prewarm_default_agent_at_start", lambda: True)
+    monkeypatch.setattr(hd, "clear_agent_cache", lambda: None)
+    monkeypatch.setattr(hd.threading, "Thread", spy_thread)
+
+    hd.serve_forever(port=8088)
+
+    assert recorded["target"] is hd.prewarm_default_agent_at_start
+    assert recorded["name"] == "hermes-prewarm"
+    assert recorded["daemon"] is True
 
 
 # --- PR-2130: cold/warm state of one personality's warm agent

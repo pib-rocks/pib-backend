@@ -1,8 +1,22 @@
 """Colour branch field capture extracted from CameraNode."""
 
+from urllib.error import HTTPError, URLError
+
 from . import stereo as stereo
 
 from .parsed_detections import published_field
+
+# flask-app migrates and starts Gunicorn ~15-20s after this node on a fresh
+# boot, so one refused request must not pin the whole session to defaults
+# (PR-2396). Retrying is bounded, like the bricklet load retry.
+CAMERA_SETTINGS_MAX_ATTEMPTS = 10
+CAMERA_SETTINGS_RETRY_DELAY_SECONDS = 2.0
+CAMERA_SETTINGS_REQUEST_TIMEOUT_SECONDS = 2.0
+
+# "flask-app is not up yet" - as opposed to a 4xx answer about the settings
+# themselves, which retrying cannot change. URLError and TimeoutError are
+# OSError subclasses but are named for the reader.
+_TRANSIENT_SETTINGS_ERRORS = (URLError, OSError, TimeoutError)
 
 
 class BranchCaptureMixin:
@@ -311,19 +325,62 @@ class BranchCaptureMixin:
                 f"Colour branch field capture failed: {type(exc).__name__}: {exc}"
             )
 
-    def _load_startup_camera_settings(self):
-        """Load persisted camera settings from Flask on startup (PR-2140)."""
+    def _load_startup_camera_settings(
+        self,
+        *,
+        max_attempts: int = CAMERA_SETTINGS_MAX_ATTEMPTS,
+        retry_delay: float = CAMERA_SETTINGS_RETRY_DELAY_SECONDS,
+    ):
+        """Load persisted camera settings from Flask on startup (PR-2140).
+
+        On a fresh boot this node starts ~15-20s before ``flask-app`` finishes
+        Alembic and Gunicorn, so a refused connection is retried boundedly
+        instead of pinning the session to defaults (PR-2396). Retrying stops as
+        soon as Flask answers: an error that is not transient, or a malformed
+        answer, falls back to the defaults immediately.
+        """
         base_url = stereo.os.environ.get("FLASK_API_BASE_URL", "").strip().rstrip("/")
         if not base_url:
             return
-        try:
-            with stereo.urlopen(f"{base_url}/camera-settings", timeout=2.0) as resp:
-                data = stereo.json.loads(resp.read().decode("utf-8"))
-        except Exception as exc:
-            self.get_logger().warning(
-                f"Startup camera settings unavailable from {base_url}: {exc}; using defaults."
-            )
-            return
+        attempts = max(1, max_attempts)
+        data = None
+        for attempt in range(1, attempts + 1):
+            try:
+                with stereo.urlopen(
+                    f"{base_url}/camera-settings",
+                    timeout=CAMERA_SETTINGS_REQUEST_TIMEOUT_SECONDS,
+                ) as resp:
+                    data = stereo.json.loads(resp.read().decode("utf-8"))
+            except HTTPError as exc:
+                # Flask answered and rejected the request; a retry gets the
+                # same answer, so fall back now instead of 20s from now.
+                self.get_logger().warning(
+                    f"Startup camera settings unavailable from {base_url}: "
+                    f"{exc}; using defaults."
+                )
+                return
+            except _TRANSIENT_SETTINGS_ERRORS as exc:
+                if attempt >= attempts:
+                    self.get_logger().warning(
+                        f"Startup camera settings unavailable from {base_url} "
+                        f"after {attempt} attempt(s): {exc}; using defaults."
+                    )
+                    return
+                if retry_delay > 0:
+                    stereo.time.sleep(retry_delay)
+                continue
+            except Exception as exc:
+                self.get_logger().warning(
+                    f"Startup camera settings unavailable from {base_url}: "
+                    f"{exc}; using defaults."
+                )
+                return
+            if attempt > 1:
+                self.get_logger().info(
+                    f"Startup camera settings loaded from {base_url} "
+                    f"on attempt {attempt}"
+                )
+            break
         if not isinstance(data, dict):
             return
         res_x = data.get("resX")
