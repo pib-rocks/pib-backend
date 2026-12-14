@@ -878,6 +878,13 @@ function setup_pib_marimo_service() {
   print INFO "Setting up pib Marimo Reactive Python Notebook Service..."
   sudo -u pib -H mkdir -p "$notebooks" || return 1
   sudo chmod 777 "$notebooks" || return 1
+  # Notebooks written by the flask app run as root (pib_sdk_demo.py, notebooks
+  # created through the API) stay root:root 0644 and user pib cannot save them.
+  # Hand the whole directory back to pib when that user exists; unit tests run
+  # on hosts without a pib account.
+  if id -u pib >/dev/null 2>&1; then
+    sudo chown -R pib:pib "$notebooks" || return 1
+  fi
 
   if [ ! -f "$service_src" ]; then
     print ERROR "pib-marimo.service template not found at $service_src"

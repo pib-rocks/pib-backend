@@ -229,7 +229,14 @@ def test_the_unit_edits_the_notebook_directory_without_a_swallowed_install():
     function = _extract_bash_function(SETUP_PIB, "setup_pib_marimo_service")
 
     assert "/home/pib/programs/notebooks" in unit.split("ExecStart=", 1)[1]
-    assert "MARIMO_SKIP_UPDATE_CHECK=1" in unit
+    # marimo >= 0.10 reads MARIMO_SERVER_SKIP_UPDATE_CHECK and warns about the
+    # old name; the reverse proxy needs an explicit origin allowlist.
+    assert "MARIMO_SERVER_SKIP_UPDATE_CHECK=1" in unit
+    assert "MARIMO_SKIP_UPDATE_CHECK" not in unit.replace(
+        "MARIMO_SERVER_SKIP_UPDATE_CHECK", ""
+    )
+    assert "--allow-origins" in unit.split("ExecStart=", 1)[1]
     assert "is-active" in function
     assert "marimo_http_ok" in function
+    assert "chown -R pib:pib" in function
     assert "pip install --break-system-packages marimo 2>/dev/null || true" not in text

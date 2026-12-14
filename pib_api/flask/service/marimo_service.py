@@ -59,6 +59,24 @@ if __name__ == "__main__":
 """
 
 
+def _make_user_writable(path: str) -> None:
+    """Best-effort make a notebook writable for the marimo systemd user.
+
+    This app usually runs as root, so files it writes land as root:root 0644 and
+    pib-marimo.service (User=pib) cannot save them. Best effort on purpose: the
+    tests and non-root deployments must never fail here.
+    """
+    try:
+        os.chmod(path, 0o666)
+    except OSError as e:
+        logging.warning(f"Could not chmod {path} writable: {e}")
+    if os.geteuid() == 0:
+        try:
+            os.chown(path, 1000, 1000)
+        except OSError as e:
+            logging.warning(f"Could not chown {path} to 1000:1000: {e}")
+
+
 def _ensure_dir():
     os.makedirs(NOTEBOOKS_DIR, exist_ok=True)
     demo_path = os.path.join(NOTEBOOKS_DIR, "pib_sdk_demo.py")
@@ -68,6 +86,9 @@ def _ensure_dir():
                 f.write(DEFAULT_DEMO_NOTEBOOK)
         except Exception as e:
             logging.error(f"Failed to create default demo notebook: {e}")
+    # Outside the write branch on purpose: it also heals a demo that an older
+    # build left behind as root:root 0644.
+    _make_user_writable(demo_path)
 
 
 def list_notebooks() -> List[Dict[str, Any]]:
@@ -112,6 +133,7 @@ def create_notebook(
     try:
         with open(fpath, "w", encoding="utf-8") as f:
             f.write(initial_content)
+        _make_user_writable(fpath)
         return 201, {
             "status": "success",
             "notebook": {"name": clean_name, "path": fpath},
