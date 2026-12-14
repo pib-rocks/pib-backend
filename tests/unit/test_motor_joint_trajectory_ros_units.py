@@ -19,6 +19,12 @@ MOTOR_CONTROL_PATH = MOTORS_PKG / "motors" / "motor_control.py"
 
 if str(PIB_MOTORS_ROOT) not in sys.path:
     sys.path.insert(0, str(PIB_MOTORS_ROOT))
+# ``motor_control`` also imports the ``motors`` package next to it.
+if str(MOTORS_PKG) not in sys.path:
+    sys.path.insert(0, str(MOTORS_PKG))
+
+# The node's command path needs a joint table; this file's motors are its own names.
+from test_motor_control_joint_space import StubJointTable  # noqa: E402
 
 
 def _module(name: str, **attributes: object) -> types.ModuleType:
@@ -269,6 +275,7 @@ def test_apply_joint_trajectory_passes_centidegrees_to_motor(
     node.get_logger = MagicMock(return_value=MagicMock())
     node.joint_trajectory_publisher = MagicMock()
     node.trajectory_executor = MagicMock()
+    node.joint_table = StubJointTable(["elbow_left"])
 
     request = MagicMock()
     jt = FakeJointTrajectory()
@@ -415,6 +422,7 @@ def test_single_point_six_joints_commands_all_motors() -> None:
     node.get_logger = MagicMock(return_value=MagicMock())
     node.joint_trajectory_publisher = MagicMock()
     node.trajectory_executor = module.TrajectoryExecutor(None, lookup)
+    node.joint_table = StubJointTable([motor.name for motor in motor_list])
 
     jt = FakeJointTrajectory()
     jt.joint_names = [motor.name for motor in motor_list]
@@ -450,6 +458,7 @@ def test_invalid_joint_in_command_writes_no_motors() -> None:
     node.get_logger = MagicMock(return_value=MagicMock())
     node.joint_trajectory_publisher = MagicMock()
     node.trajectory_executor = module.TrajectoryExecutor(None, lookup)
+    node.joint_table = StubJointTable([motor.name for motor in motor_list])
 
     jt = FakeJointTrajectory()
     jt.joint_names = [motor.name for motor in motor_list]
@@ -527,6 +536,7 @@ def test_multi_point_trajectory_uses_software_executor() -> None:
     )
     node.trajectory_executor = executor
     node._trajectory_completion_queue = SimpleQueue()
+    node.joint_table = StubJointTable(["elbow"])
 
     jt = FakeJointTrajectory()
     jt.joint_names = ["elbow"]
@@ -561,6 +571,7 @@ def test_partial_write_failure_reports_per_motor_results() -> None:
     node.get_logger = MagicMock(return_value=MagicMock())
     node.joint_trajectory_publisher = MagicMock()
     node.trajectory_executor = MagicMock()
+    node.joint_table = StubJointTable(["elbow_left"])
 
     jt = FakeJointTrajectory()
     jt.joint_names = ["elbow_left"]
@@ -605,6 +616,7 @@ def test_multi_joint_single_point_trajectory_uses_stream_priority() -> None:
     node.get_logger = MagicMock(return_value=MagicMock())
     node.joint_trajectory_publisher = MagicMock()
     node.trajectory_executor = module.TrajectoryExecutor(None, lookup)
+    node.joint_table = StubJointTable(["elbow_left", "elbow_right"])
 
     def run_trajectory(joint_names: list[str], centidegs: list[int]) -> None:
         jt = FakeJointTrajectory()
