@@ -1,3 +1,5 @@
+import os
+
 from flask import Blueprint, jsonify, request, send_file
 
 from service import robot_model_service as rms
@@ -43,6 +45,22 @@ def _send_installed_file(relative: str, mimetype: str | None = None):
     response = send_file(path, mimetype=mimetype, conditional=False)
     response.headers["Cache-Control"] = _cache_control_value()
     response.headers["ETag"] = etag
+    return response
+
+
+@bp.route("/catalogue.json", methods=["GET"])
+def get_catalogue():
+    """The release joint catalogue the native viewer uses for its 26-row panel.
+
+    The file is the release artifact (26 driven joints plus 18 followers), independent of the
+    installed model bundle, so a viewer can load it before a model is installed.
+    """
+    path = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "joint_catalogue.json",
+    )
+    response = send_file(path, mimetype="application/json", conditional=False)
+    response.headers["Cache-Control"] = "no-cache"
     return response
 
 
