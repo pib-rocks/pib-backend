@@ -1,0 +1,48 @@
+# Test-only compose file (PR-2407). Separate from docker-compose.yaml on purpose:
+# that file describes the robot deployment and must never gain a pytest service.
+#
+#   docker compose -f docker-compose.test.yml run --rm unit
+#
+# The service runs tests/run_unit_suite.sh inside tests/Dockerfile - the same
+# recipe and the same pins as the `docker-unit` CI job - so a green run on the
+# robot and a green run in CI mean the same thing. No host Python, no venv.
+#
+# The tree is baked into the image (no bind mount), so a run cannot pick up the
+# host's files, the host's SQLite database, or the live /home/pib/app/data
+# directory. Rebuild after editing sources:
+#   docker compose -f docker-compose.test.yml build --no-cache unit
+
+name: pib-backend-tests
+
+services:
+  unit:
+    profiles: ["unit"]
+    build:
+      context: .
+      dockerfile: tests/Dockerfile
+      args:
+        # Defaults match setup/setup-pib.sh and the CI unit job. Point this at a
+        # mirror when the robot cannot reach GitHub releases.
+        PIB_MODEL_ASSET_TAG: ${PIB_MODEL_ASSET_TAG:-model-registry-2026-09-15}
+        PIB_MODEL_ASSET_NAME: ${PIB_MODEL_ASSET_NAME:-models-2026-09-15.tar.gz}
+        PIB_MODEL_ASSET_URL: ${PIB_MODEL_ASSET_URL:-https://github.com/pib-rocks/pib-backend/releases/download/model-registry-2026-09-15/models-2026-09-15.tar.gz}
+        PIB_MODEL_ASSET_SHA256: ${PIB_MODEL_ASSET_SHA256:-07357ec99e0b91014285aad2e6a03fcd1e6ca95fd7ed686670f7ab73c1f3ff02}
+    image: pib-backend-tests:local
+    # Entrypoint of the image is `bash tests/run_unit_suite.sh`; args land after
+    # it, so `run --rm unit -k camera` narrows the run. `run --rm unit` runs all.
+    environment:
+      # Throwaway SQLite inside the container's own filesystem: the Flask app is
+      # imported at collection, and it must not touch the robot's database.
+      SQLALCHEMY_DATABASE_URI: sqlite:////tmp/test.db
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONPATH: /src
+      # CI exercises the STT decode self-check (tests/conftest.py default).
+      PIB_STT_SELF_CHECK: "1"
+    # No volumes: nothing from the host - no repo checkout, no models store,
+    # no /home/pib/app/data. The suite reads the sources baked at build time.
+    volumes: []
+    # The suite is CPU-only; the camera blobs are read from the image, no device
+    # is passed through. tests/unit never opens a camera.
+    network_mode: none
+    init: true
+    stop_grace_period: 10s

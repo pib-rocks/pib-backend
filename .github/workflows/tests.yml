@@ -69,6 +69,15 @@ jobs:
           grep -E "^(FAILED|ERROR)" /tmp/unit.log | while read -r line; do echo "::error::$line"; done
           exit $status
 
+  unit-container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the unit test image
+        run: docker build -f tests/Dockerfile -t pib-backend-tests:ci .
+      - name: Run the unit suite in the shipped test image
+        run: docker run --init --rm pib-backend-tests:ci
+
   integration:
     runs-on: ubuntu-latest
     steps:
