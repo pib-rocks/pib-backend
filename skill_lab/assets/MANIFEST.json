@@ -1,0 +1,373 @@
+{
+ "files": {
+  "model/BUILD_REPORT.json": {
+   "sha256": "9768278d60f8ed11c99a404dd3eddda1ac1592e9f1e2d5fa3edf39e72970a32e",
+   "size": 4627
+  },
+  "model/display_from_pib3d.json": {
+   "sha256": "7394d38341675fb684841042174d13b7182c30ec2dc6ef543b85cbffe40c3895",
+   "size": 10538
+  },
+  "model/hand_markers.json": {
+   "sha256": "3b8cf1f70408f7167e9164ee73ba4d5731ccf4c9e52331b646d23b916f0f13e7",
+   "size": 483
+  },
+  "model/meshes/a71_inner_part_hull.obj": {
+   "sha256": "afdfa734f8f4afff19e6cd5510e91817bdb6532a2525b0239452b6d70cba6593",
+   "size": 38538
+  },
+  "model/meshes/a81_motor_shaft_hull.obj": {
+   "sha256": "386ccf24f3d0ac6e502d509694f082af5d2cce0010dcd803e5110901587a20f2",
+   "size": 154542
+  },
+  "model/meshes/b44_electronics_back_hull.obj": {
+   "sha256": "fd2142812f51a646d9b72408a4813ea8d83960829933cb7b64c09aa10f370dd3",
+   "size": 41085
+  },
+  "model/meshes/b46_power_back_hull.obj": {
+   "sha256": "3337c757c10bec5f0c78cf63d032f6184433d7a44fd833cfea43df06b3195309",
+   "size": 15140
+  },
+  "model/meshes/c09_central_rotator_connector_1_hull.obj": {
+   "sha256": "5cd4444145eeca3ed6af32e735a15fd32124756be0d221b7ebdaa79e5aeb2592",
+   "size": 87638
+  },
+  "model/meshes/c09_central_rotator_connector_2_hull.obj": {
+   "sha256": "5607d7d72976a06fcc51f261a3a3a9499c7166a0d02a01a6840f17a4c5b36a06",
+   "size": 87387
+  },
+  "model/meshes/c09_central_rotator_connector_3_hull.obj": {
+   "sha256": "19223ed78dc439af2eb2b7c00e171066a607692ded0412b2b8c9c681b2027c45",
+   "size": 51629
+  },
+  "model/meshes/c09_central_rotator_connector_hull.obj": {
+   "sha256": "281d2c0922dcf90648ba5aaaf82143f49d72bfff3d4eb29575afab9add99be21",
+   "size": 51680
+  },
+  "model/meshes/c36_elbow_lower_shell_1_hull.obj": {
+   "sha256": "befd9676e06b590b760119cd0da15cfd871537537880f2c6e336f6e755a92e08",
+   "size": 61690
+  },
+  "model/meshes/c36_elbow_lower_shell_hull.obj": {
+   "sha256": "23280d9f99db9bf384322caf0958ba60c966c8503c19f5127f8ae71600fdf405",
+   "size": 62323
+  },
+  "model/meshes/c64_motor_axis_cap_inner_shoulder_1_hull.obj": {
+   "sha256": "270a212b03c60cbf9bd99d2f569ef17dbe61b8c3f64e07db97813524167de199",
+   "size": 41937
+  },
+  "model/meshes/c64_motor_axis_cap_inner_shoulder_hull.obj": {
+   "sha256": "7d4c04e672c5dfd2a6ae07709a312ccaa96375dc71ac4a65328d81a1c68b51ea",
+   "size": 41937
+  },
+  "model/meshes/c69_inner_part_outer_shoulder_1_hull.obj": {
+   "sha256": "a7cb8cd7131bac0b4ce316bc6db7a44ac57d55b7805d0524ff2a48d5953bd449",
+   "size": 37100
+  },
+  "model/meshes/c69_inner_part_outer_shoulder_hull.obj": {
+   "sha256": "a7cb8cd7131bac0b4ce316bc6db7a44ac57d55b7805d0524ff2a48d5953bd449",
+   "size": 37100
+  },
+  "model/meshes/cup_visual_280_160.obj": {
+   "sha256": "3382c6a2f552afdb13770fb43a3e46caf8a5e7f0d59b1ffe90d57ad256ef27b4",
+   "size": 11901
+  },
+  "model/meshes/cup_visual_305_160.obj": {
+   "sha256": "06e6c73bf945477ba153bb3391e0216d2b76023924e1c7c97957cc74eaed9110",
+   "size": 11901
+  },
+  "model/meshes/cup_visual_330_140.obj": {
+   "sha256": "b388ca75bf87a2e3947e5981d2ee30e5b9053058fa149eadb42f4323637f3272",
+   "size": 11901
+  },
+  "model/meshes/cup_visual_330_160.obj": {
+   "sha256": "d94adc4408d0066b6b066ee2c2b0672d236691b176990ec5aecfba56dd9c53c2",
+   "size": 11901
+  },
+  "model/meshes/cup_visual_355_160.obj": {
+   "sha256": "ff031a5d103d280dfa29aa2e1e33c1d781a52989e6944db8bcf60d5e31e0fe34",
+   "size": 11901
+  },
+  "model/meshes/cup_visual_380_160.obj": {
+   "sha256": "f00a16148152251faaefcfc393df6f819a429cdd392dfdf0c0104ebfdf0d1655",
+   "size": 11901
+  },
+  "model/meshes/d01_l_palm_left_hull.obj": {
+   "sha256": "a634075bff5bea25280df8a48773ed6e44ad46247e8f2de9f7d3ab0048cffc69",
+   "size": 76117
+  },
+  "model/meshes/d01_r_palm_right_hull.obj": {
+   "sha256": "f5cd29f825fe04aaa80b5dc2a74b77bca994745698d4ff322d246101db847af2",
+   "size": 76002
+  },
+  "model/meshes/d13_l_thumb_rotator_left_hull.obj": {
+   "sha256": "d1edee4339152bbdf03037c639efabbee69df90895becc37e40c52461ffd3808",
+   "size": 47802
+  },
+  "model/meshes/d13_r_thumb_rotator_right_hull.obj": {
+   "sha256": "3f294e87532749ffc59595c3a5bbcc638cc8fd8c02bc94529ae7713c84013ac5",
+   "size": 47981
+  },
+  "model/meshes/d52_finger_proximal_1_hull.obj": {
+   "sha256": "afca469eb80e22c4dca34b566293f9a75b2e38e182b6723e75934e1f37a7e575",
+   "size": 50970
+  },
+  "model/meshes/d52_finger_proximal_2_hull.obj": {
+   "sha256": "afca469eb80e22c4dca34b566293f9a75b2e38e182b6723e75934e1f37a7e575",
+   "size": 50970
+  },
+  "model/meshes/d52_finger_proximal_3_hull.obj": {
+   "sha256": "afca469eb80e22c4dca34b566293f9a75b2e38e182b6723e75934e1f37a7e575",
+   "size": 50970
+  },
+  "model/meshes/d52_finger_proximal_4_hull.obj": {
+   "sha256": "afca469eb80e22c4dca34b566293f9a75b2e38e182b6723e75934e1f37a7e575",
+   "size": 50970
+  },
+  "model/meshes/d52_finger_proximal_5_hull.obj": {
+   "sha256": "afca469eb80e22c4dca34b566293f9a75b2e38e182b6723e75934e1f37a7e575",
+   "size": 50970
+  },
+  "model/meshes/d52_finger_proximal_6_hull.obj": {
+   "sha256": "afca469eb80e22c4dca34b566293f9a75b2e38e182b6723e75934e1f37a7e575",
+   "size": 50970
+  },
+  "model/meshes/d52_finger_proximal_7_hull.obj": {
+   "sha256": "afca469eb80e22c4dca34b566293f9a75b2e38e182b6723e75934e1f37a7e575",
+   "size": 50970
+  },
+  "model/meshes/d52_finger_proximal_hull.obj": {
+   "sha256": "afca469eb80e22c4dca34b566293f9a75b2e38e182b6723e75934e1f37a7e575",
+   "size": 50970
+  },
+  "model/meshes/d54_finger_distal_1_hull.obj": {
+   "sha256": "312e8eb2bebc23c4de067e3a31cd6a5cdafb583b257f805daa0e77eea6b0ddb8",
+   "size": 50702
+  },
+  "model/meshes/d54_finger_distal_2_hull.obj": {
+   "sha256": "363c558b054d79cda9e888f0143ca58b23eb08d1f5fffdd39aed07fed827870c",
+   "size": 50698
+  },
+  "model/meshes/d54_finger_distal_3_hull.obj": {
+   "sha256": "f1a47d8ba56fd6bfca6f99b0cf349334779c32e10051570c51b32a63e298dd11",
+   "size": 50700
+  },
+  "model/meshes/d54_finger_distal_4_hull.obj": {
+   "sha256": "363c558b054d79cda9e888f0143ca58b23eb08d1f5fffdd39aed07fed827870c",
+   "size": 50698
+  },
+  "model/meshes/d54_finger_distal_5_hull.obj": {
+   "sha256": "f1f86c1680b8b97815ecbb1c4ee70e76198cb9de2732e9f2c45ba38754b302eb",
+   "size": 50930
+  },
+  "model/meshes/d54_finger_distal_6_hull.obj": {
+   "sha256": "f1a47d8ba56fd6bfca6f99b0cf349334779c32e10051570c51b32a63e298dd11",
+   "size": 50700
+  },
+  "model/meshes/d54_finger_distal_7_hull.obj": {
+   "sha256": "363c558b054d79cda9e888f0143ca58b23eb08d1f5fffdd39aed07fed827870c",
+   "size": 50698
+  },
+  "model/meshes/d54_finger_distal_hull.obj": {
+   "sha256": "7ad85eb3e5f282a8a24a5961d0ad782b34eaf4bff7632127f01a05cfe50af1cc",
+   "size": 50934
+  },
+  "model/meshes/d55_finger_tip_1_hull.obj": {
+   "sha256": "939f6586c1be333e4721a71ac3024f589a8495aa42ce82f41d01e5d1551ec29e",
+   "size": 61415
+  },
+  "model/meshes/d55_finger_tip_2_hull.obj": {
+   "sha256": "7fbf07a2980d7214928ab26857f68a8af8c853e2939f68cb09a13e24a22ca103",
+   "size": 61423
+  },
+  "model/meshes/d55_finger_tip_3_hull.obj": {
+   "sha256": "1b539615ea4f9a8ebb5d4cb2e054a95af5b29159c6ca623659cb7f3531cff1ec",
+   "size": 61419
+  },
+  "model/meshes/d55_finger_tip_4_hull.obj": {
+   "sha256": "939f6586c1be333e4721a71ac3024f589a8495aa42ce82f41d01e5d1551ec29e",
+   "size": 61415
+  },
+  "model/meshes/d55_finger_tip_5_hull.obj": {
+   "sha256": "13b0221a254c3a40abb2ef090636065acaa9cf2d536c4f37888d22e8c990c7e6",
+   "size": 61036
+  },
+  "model/meshes/d55_finger_tip_6_hull.obj": {
+   "sha256": "1b539615ea4f9a8ebb5d4cb2e054a95af5b29159c6ca623659cb7f3531cff1ec",
+   "size": 61419
+  },
+  "model/meshes/d55_finger_tip_7_hull.obj": {
+   "sha256": "7fbf07a2980d7214928ab26857f68a8af8c853e2939f68cb09a13e24a22ca103",
+   "size": 61423
+  },
+  "model/meshes/d55_finger_tip_hull.obj": {
+   "sha256": "939f6586c1be333e4721a71ac3024f589a8495aa42ce82f41d01e5d1551ec29e",
+   "size": 61415
+  },
+  "model/meshes/d57_thumb_proximal_1_hull.obj": {
+   "sha256": "b0e1ae90c8c57d5f2ac48be33381e873d27edeebc240912aa1f641b3efb4cc48",
+   "size": 51285
+  },
+  "model/meshes/d57_thumb_proximal_hull.obj": {
+   "sha256": "b0e1ae90c8c57d5f2ac48be33381e873d27edeebc240912aa1f641b3efb4cc48",
+   "size": 51285
+  },
+  "model/meshes/d58_thumb_tip_1_hull.obj": {
+   "sha256": "6c381973a78308f9b23970566a737eaad89eb06ed97bb0ceb5b3210be07f3481",
+   "size": 54698
+  },
+  "model/meshes/d58_thumb_tip_hull.obj": {
+   "sha256": "a48755626fa183dd311f2853a1624add166e9a2564fbfa9655bd75b56beeee10",
+   "size": 54687
+  },
+  "model/meshes/root_hull.obj": {
+   "sha256": "c7e405b0f344d1c40cf773e2e879f70d91cf30570e2825b34545593f0b03a5ef",
+   "size": 73078
+  },
+  "model/meshes/vis/a81_motor_shaft__elec_camera_body.obj": {
+   "sha256": "6de5b4dc7234e8ef368adcbafde0fbbd570456c8c39da7fa93dc837e910dfe2c",
+   "size": 5326
+  },
+  "model/meshes/vis/a81_motor_shaft__elec_camera_glass.obj": {
+   "sha256": "723e715613f12dc908b5506922326ec1045d7d0a6e50a826ba46733ea1a5e068",
+   "size": 5319
+  },
+  "model/meshes/vis/a81_motor_shaft__elec_camera_lens.obj": {
+   "sha256": "49137dfb5fa3145156cf0b767667b9a2712a52d6d109ee355f74ec5dabc1e80c",
+   "size": 18323
+  },
+  "model/meshes/vis/a81_motor_shaft__elec_camera_ring.obj": {
+   "sha256": "14883b779c863094ce0be2f496b0f4ae1ac29af1ba6c04b9ccad933ad4ff67ee",
+   "size": 18330
+  },
+  "model/meshes/vis/a81_motor_shaft__elec_display_back.obj": {
+   "sha256": "c3328dc5babce32213403cef14f1aad7c6eddefca5dea258646095ff9ec473f1",
+   "size": 5306
+  },
+  "model/meshes/vis/a81_motor_shaft__elec_display_glass.obj": {
+   "sha256": "67b6889955f6f8b8b55d91bf78dbd0559e187e2f9793bf5ffa3c755893f51757",
+   "size": 5302
+  },
+  "model/meshes/vis/a81_motor_shaft__elec_display_screen.obj": {
+   "sha256": "5920602a499f12ee149d78b5c800b98d6a00a2ab0516c416142ad3621a57e958",
+   "size": 428
+  },
+  "model/meshes/vis/eyes.png": {
+   "sha256": "9ba2ceebc217d1cab98e502402b31a7cc8de3b3d0e2778510ce9d90afcaa7173",
+   "size": 32322
+  },
+  "model/meshes/vis/root__elec_button_caps.obj": {
+   "sha256": "33c2e25b2b782fd8228fae406f0ab1f657fd34f30b5393232c3f6097c4ed5f4f",
+   "size": 16684
+  },
+  "model/meshes/vis/root__elec_button_pcb.obj": {
+   "sha256": "e4ce089ebd8c50d0c840217b223f188420464de690e878a8efd659f924f4b290",
+   "size": 5240
+  },
+  "model/meshes/vis/root__elec_button_switches.obj": {
+   "sha256": "898498c1a47f92e7082f76af598bdf9fa9dbdc4ac7a9a35ce576fc9fbb6e8faf",
+   "size": 16464
+  },
+  "model/meshes/vis/wood.png": {
+   "sha256": "e4b99fb6cda063dc874c97496aa97e60e3a15861bfb705ddad23143ca544d825",
+   "size": 286567
+  },
+  "model/pib.xml": {
+   "sha256": "80914cf6fc6ae4174d013e82b8e7812a0fb63b73ac7f3c1b7c3f91f8ea8cd678",
+   "size": 61422
+  },
+  "networks/cup_worst_cmd.json": {
+   "sha256": "205bd0e1a8947e716481a4b7865b261facddfc410c12234b5e7b1d67fb06d997",
+   "size": 5955
+  },
+  "networks/drinks_v2_A.json": {
+   "sha256": "7680def62554ac21d37a12dc747721fcb789604850062dafc8151db72e198a34",
+   "size": 14901
+  },
+  "networks/drinks_v2_B.json": {
+   "sha256": "f645cb725f2e0526eee922cb52f70578e1560c3ef6d3663bd53ec474851b2a55",
+   "size": 11778
+  },
+  "networks/drinks_v2_C.json": {
+   "sha256": "ea1bb3cae2c6c86068f5b4531818482c6480bb04f66fa1098f1bd2bc81b90159",
+   "size": 12512
+  },
+  "networks/eval.json": {
+   "sha256": "f9ab40ecb25f62b60b117d6125c9fc7b43ac771ab5455e3924ca45bfe148ad35",
+   "size": 34235
+  },
+  "networks/eval_final.json": {
+   "sha256": "7d96d2a527dc9e7a6db51e54b00274d9e6ccded0d0c63a9da5aeacfa2b020378",
+   "size": 34233
+  },
+  "networks/eval_jenga.json": {
+   "sha256": "f6d52acbc437ce51fb95821b94b7ef5bd4f20dd11a7a8e1e65e31ad74fc1b9e9",
+   "size": 15093
+  },
+  "networks/eval_pour.json": {
+   "sha256": "11313cc45a3706c9304ca3236557e4f672468842bbdfd70e454470945c7a4258",
+   "size": 14467
+  },
+  "networks/eval_sort.json": {
+   "sha256": "2f5b97e70c174c5b2f13c952066f3a95e92357424939e4ede559250db97208b0",
+   "size": 17287
+  },
+  "networks/eval_variants.json": {
+   "sha256": "bd47bae0142226d6c0d902cf77e7528b0cb8913aa66f6aaa2034e9bc0a118f94",
+   "size": 1037
+  },
+  "networks/jenga_mlp.json": {
+   "sha256": "f31f2a253b3482d8e9ac745d18292b8b914d195dd621866bfdbff8b02bb60333",
+   "size": 8979
+  },
+  "networks/jenga_worst.json": {
+   "sha256": "bdf97df36638556368cc2e0a63f77588323bf4b600b42055debb144e123f8797",
+   "size": 4147
+  },
+  "networks/pick_place_mlp.json": {
+   "sha256": "713fcb52de1e0691093797b2e1d37be28c33a09278ba372d0f5bf4a4e663e1de",
+   "size": 3778
+  },
+  "networks/pour_mlp.json": {
+   "sha256": "d9a420accc91b9ac4e1851e544675749240fb8d78dd84a712e16724e6ab631d7",
+   "size": 2737
+  },
+  "networks/pour_worst_cmd.json": {
+   "sha256": "b13320293c64e1e32946ef1c16930a625fb80e1274319f7eadb23e61d96fda86",
+   "size": 4161
+  },
+  "networks/sort_cam_student.json": {
+   "sha256": "45c7cf5f6ce9a56f00b1456473c10d001eb00174694bef748f8ba12e1b808702",
+   "size": 3310
+  },
+  "networks/sort_cam_student.npz": {
+   "sha256": "6f1b8a1eaac2b25c6a029c28746f5dec97f185da21373462d7438624654215fb",
+   "size": 9178238
+  },
+  "networks/sort_mlp.json": {
+   "sha256": "c0d250b365f71cd314aa49e16e35a87ca3152172d2da67cc8a15df237d15a2c6",
+   "size": 10749
+  },
+  "networks/sort_worst.json": {
+   "sha256": "0d373595723fea26303b60fab7b2f5288ae10cea9f80fb4fde4b6ef2da0a6750",
+   "size": 5799
+  },
+  "networks/sort_worst.npz": {
+   "sha256": "e94dee13e5523962d14f04c1e7eccac4b26f437f176b950ffcdac008d3a7867b",
+   "size": 13385776
+  },
+  "networks/transfer_student.json": {
+   "sha256": "23eccd46b4ec633d3244be79dea9bb3fe25beb08dcd2fc8b3a693a5c7521413a",
+   "size": 5983
+  },
+  "networks/transfer_student.npz": {
+   "sha256": "34f2e0719dbc0944f2ba5b68e11df3e381917cdb9ba4cbb4258c59ce856747de",
+   "size": 14100152
+  },
+  "networks/transfer_worst_cmd.json": {
+   "sha256": "c495c39b23717a8ff763f8b25a1fb2e54519dc26933d20c227234c3e987d8f6c",
+   "size": 5977
+  }
+ },
+ "format": 1
+}

@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, Response
 
-from . import __version__, catalogue, estimates, object_scans, planner, robot_version
+from . import __version__, catalogue, estimates, object_scans, planner, robot_version, twin_assets
 from .config import settings
 from .jobs import JobManager
 from .store import SkillStore, now_iso, read_json
@@ -38,6 +38,10 @@ def store() -> SkillStore:
 def _startup() -> None:
     s = settings()
     s.ensure_dirs()
+    # the twin's physics and the built-in skills' networks ship with this service: copied into the assets
+    # folder on the first start (an installation from the Skill Lab data zip is left as it is)
+    if s.get("assets.assemble_on_start", True):
+        _quietly(twin_assets.ensure_shipped)
     _state["jobs"] = JobManager()
     _state["jobs"].on_done.append(_after_job)
     # install the built-in skills once (and again when a network in the assets changed)
@@ -47,15 +51,33 @@ def _startup() -> None:
                 and not (s.skills_dir / e["id"] / "policy.onnx").exists() and (s.networks_dir / e["network"]).exists()]
         if need:
             _state["jobs"].submit("install_library", {}, "Install the built-in skills")
-    # the viewer's twin meshes: built once per model, in the background so the first replay is quick
-    if s.get("viewer_model.prebuild_on_start", True) and (s.model_dir / "pib.xml").exists():
-        from . import twin_model
-        threading.Thread(target=lambda: _quietly(twin_model.ensure), daemon=True).start()
+    # the twin's display meshes (made from pib's robot model) and the viewer's meshes, in the background
+    threading.Thread(target=_twin_look, daemon=True).start()
     # pib first: watch pib's skill runner and motors (rosbridge) for the jobs' pauses
     g = s.get("pib_guard") or {}
     if g.get("enabled", True) and g.get("watch_robot", True):
         from . import pibguard
         _state["monitor"] = pibguard.Monitor().start()
+
+
+def _twin_look() -> None:
+    """Display meshes once pib's robot model is there, the viewer's meshes once per model, a new robot model
+    (pib-backend bumped its pin) noticed within assets.display_recheck_s."""
+    import time
+    from . import twin_model
+    s = settings()
+    managed = bool(s.get("assets.assemble_on_start", True))
+    prebuild = bool(s.get("viewer_model.prebuild_on_start", True))
+    if managed:
+        _quietly(twin_assets.wait_for_display)
+    if prebuild and (s.model_dir / "pib.xml").exists():
+        _quietly(twin_model.ensure)
+    recheck = float(s.get("assets.display_recheck_s", 3600) or 0)
+    while managed and recheck > 0:
+        time.sleep(recheck)
+        _quietly(twin_assets.ensure_display)
+        if prebuild:
+            _quietly(twin_model.ensure)
 
 
 def _quietly(fn) -> None:
@@ -116,7 +138,8 @@ def status() -> dict:
                                               "version_supported")},
                       "motion_allowed": mp["motion_allowed"], "dry_run_only": mp["dry_run_only"]},
             "benchmark": estimates.benchmark(), "assets": {"model": (s.model_dir / "pib.xml").exists(),
-                                                           "networks": s.networks_dir.exists()},
+                                                           "networks": s.networks_dir.exists(),
+                                                           "twin_files": twin_assets.status()},
             "busy": {"interactive": jobs().busy("interactive"), "training": jobs().busy("training")}}
 
 

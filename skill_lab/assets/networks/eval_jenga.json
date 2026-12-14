@@ -1,0 +1,812 @@
+{
+ "summary": {
+  "policy": {
+   "n": 8,
+   "mean_score": 1.5,
+   "max_score": 3,
+   "scores": [
+    0,
+    0,
+    1,
+    1,
+    2,
+    2,
+    3,
+    3
+   ],
+   "tower_standing_at_end": 7
+  },
+  "expert": {
+   "n": 1,
+   "mean_score": 3.0,
+   "max_score": 3,
+   "scores": [
+    3
+   ],
+   "tower_standing_at_end": 1
+  }
+ },
+ "seed0": 90000,
+ "profile": "advanced",
+ "episodes": [
+  {
+   "i": 0,
+   "who": "expert",
+   "profile": "advanced",
+   "friction": 0.4245842615256254,
+   "score": 3,
+   "standing": true,
+   "attempts": [
+    {
+     "block": "blk_4_1",
+     "result": "removed",
+     "standing": true,
+     "moved_cm": 7.2,
+     "peak_N": 1.69,
+     "tower_shift_cm": 0.0,
+     "pass_": 0
+    },
+    {
+     "block": "blk_6_1",
+     "result": "removed",
+     "standing": true,
+     "moved_cm": 7.3,
+     "peak_N": 1.58,
+     "tower_shift_cm": 0.5,
+     "pass_": 0
+    },
+    {
+     "block": "blk_8_1",
+     "result": "removed",
+     "standing": true,
+     "moved_cm": 7.3,
+     "peak_N": 2.02,
+     "tower_shift_cm": 0.4,
+     "pass_": 0
+    },
+    {
+     "block": "blk_10_1",
+     "result": "stuck",
+     "standing": true,
+     "moved_cm": 0.4,
+     "peak_N": 1.41,
+     "tower_shift_cm": 0.3,
+     "pass_": 0
+    },
+    {
+     "block": "blk_10_0",
+     "result": "stuck",
+     "standing": true,
+     "moved_cm": 0.4,
+     "peak_N": 1.07,
+     "tower_shift_cm": 0.4,
+     "pass_": 0
+    },
+    {
+     "block": "blk_10_2",
+     "result": "stuck",
+     "standing": true,
+     "moved_cm": 0.4,
+     "peak_N": 1.08,
+     "tower_shift_cm": 0.5,
+     "pass_": 0
+    },
+    {
+     "block": "blk_10_1",
+     "result": "stuck",
+     "standing": true,
+     "moved_cm": 1.0,
+     "peak_N": 1.37,
+     "tower_shift_cm": 0.8,
+     "pass_": 1
+    },
+    {
+     "block": "blk_10_0",
+     "result": "stuck",
+     "standing": true,
+     "moved_cm": 1.3,
+     "peak_N": 1.71,
+     "tower_shift_cm": 1.3,
+     "pass_": 1
+    },
+    {
+     "block": "blk_10_2",
+     "result": "stuck",
+     "standing": true,
+     "moved_cm": 1.2,
+     "peak_N": 2.27,
+     "tower_shift_cm": 1.6,
+     "pass_": 1
+    }
+   ]
+  },
+  {
+   "i": 0,
+   "who": "policy",
+   "profile": "advanced",
+   "friction": 0.4245842615256254,
+   "score": 2,
+   "standing": true,
+   "attempts": [
+    {
+     "block": "blk_4_1",
+     "result": "removed",
+     "standing": true,
+     "moved_cm": 6.6,
+     "peak_N": 1.99,
+     "tower_shift_cm": 0.2,
+     "pass_": 0
+    },
+    {
+     "block": "blk_6_1",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": -0.1,
+     "peak_N": 0.0,
+     "tower_shift_cm": 0.7,
+     "pass_": 0
+    },
+    {
+     "block": "blk_6_0",
+     "result": "stuck",
+     "standing": true,
+     "moved_cm": 1.2,
+     "peak_N": 5.93,
+     "tower_shift_cm": 1.2,
+     "pass_": 0
+    },
+    {
+     "block": "blk_6_2",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 0.7,
+     "peak_N": 0.0,
+     "tower_shift_cm": 1.2,
+     "pass_": 0
+    },
+    {
+     "block": "blk_8_1",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 2.4,
+     "peak_N": 0.0,
+     "tower_shift_cm": 2.8,
+     "pass_": 0
+    },
+    {
+     "block": "blk_8_0",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 4.6,
+     "peak_N": 0.0,
+     "tower_shift_cm": 4.6,
+     "pass_": 0
+    },
+    {
+     "block": "blk_8_2",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 2.1,
+     "peak_N": 0.0,
+     "tower_shift_cm": 4.6,
+     "pass_": 0
+    },
+    {
+     "block": "blk_10_1",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 5.9,
+     "peak_N": 2.13,
+     "tower_shift_cm": 6.2,
+     "pass_": 0
+    },
+    {
+     "block": "blk_10_0",
+     "result": "removed",
+     "standing": true,
+     "moved_cm": 7.4,
+     "peak_N": 0.0,
+     "tower_shift_cm": 7.3,
+     "pass_": 0
+    },
+    {
+     "block": "blk_10_2",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 5.0,
+     "peak_N": 0.0,
+     "tower_shift_cm": 7.4,
+     "pass_": 0
+    }
+   ]
+  },
+  {
+   "i": 1,
+   "who": "policy",
+   "profile": "advanced",
+   "friction": 0.377401838270996,
+   "score": 3,
+   "standing": true,
+   "attempts": [
+    {
+     "block": "blk_4_1",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 0.3,
+     "peak_N": 0.78,
+     "tower_shift_cm": 0.3,
+     "pass_": 0
+    },
+    {
+     "block": "blk_4_0",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 1.0,
+     "peak_N": 0.0,
+     "tower_shift_cm": 1.1,
+     "pass_": 0
+    },
+    {
+     "block": "blk_4_2",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 0.6,
+     "peak_N": 0.0,
+     "tower_shift_cm": 1.3,
+     "pass_": 0
+    },
+    {
+     "block": "blk_6_1",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 6.1,
+     "peak_N": 0.0,
+     "tower_shift_cm": 8.1,
+     "pass_": 0
+    },
+    {
+     "block": "blk_6_0",
+     "result": "removed",
+     "standing": true,
+     "moved_cm": 6.8,
+     "peak_N": 0.0,
+     "tower_shift_cm": 7.0,
+     "pass_": 0
+    },
+    {
+     "block": "blk_6_2",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 5.0,
+     "peak_N": 0.0,
+     "tower_shift_cm": 7.1,
+     "pass_": 0
+    },
+    {
+     "block": "blk_8_1",
+     "result": "removed",
+     "standing": true,
+     "moved_cm": 6.8,
+     "peak_N": 0.0,
+     "tower_shift_cm": 7.6,
+     "pass_": 0
+    },
+    {
+     "block": "blk_10_1",
+     "result": "removed",
+     "standing": true,
+     "moved_cm": 6.8,
+     "peak_N": 0.0,
+     "tower_shift_cm": 7.7,
+     "pass_": 0
+    }
+   ]
+  },
+  {
+   "i": 2,
+   "who": "policy",
+   "profile": "advanced",
+   "friction": 0.37736968425352097,
+   "score": 3,
+   "standing": true,
+   "attempts": [
+    {
+     "block": "blk_4_1",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 0.2,
+     "peak_N": 1.1,
+     "tower_shift_cm": 0.1,
+     "pass_": 0
+    },
+    {
+     "block": "blk_4_0",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 0.8,
+     "peak_N": 0.0,
+     "tower_shift_cm": 0.9,
+     "pass_": 0
+    },
+    {
+     "block": "blk_4_2",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 0.4,
+     "peak_N": 0.0,
+     "tower_shift_cm": 1.1,
+     "pass_": 0
+    },
+    {
+     "block": "blk_6_1",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 6.1,
+     "peak_N": 0.0,
+     "tower_shift_cm": 7.5,
+     "pass_": 0
+    },
+    {
+     "block": "blk_6_0",
+     "result": "removed",
+     "standing": true,
+     "moved_cm": 6.8,
+     "peak_N": 0.0,
+     "tower_shift_cm": 6.9,
+     "pass_": 0
+    },
+    {
+     "block": "blk_6_2",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 4.9,
+     "peak_N": 0.0,
+     "tower_shift_cm": 6.9,
+     "pass_": 0
+    },
+    {
+     "block": "blk_8_1",
+     "result": "removed",
+     "standing": true,
+     "moved_cm": 6.7,
+     "peak_N": 0.0,
+     "tower_shift_cm": 7.4,
+     "pass_": 0
+    },
+    {
+     "block": "blk_10_1",
+     "result": "removed",
+     "standing": true,
+     "moved_cm": 6.7,
+     "peak_N": 0.0,
+     "tower_shift_cm": 7.5,
+     "pass_": 0
+    }
+   ]
+  },
+  {
+   "i": 3,
+   "who": "policy",
+   "profile": "advanced",
+   "friction": 0.43438170757149125,
+   "score": 0,
+   "standing": false,
+   "attempts": [
+    {
+     "block": "blk_4_1",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 5.7,
+     "peak_N": 2.31,
+     "tower_shift_cm": 0.2,
+     "pass_": 0
+    },
+    {
+     "block": "blk_4_0",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 0.1,
+     "peak_N": 0.0,
+     "tower_shift_cm": 6.3,
+     "pass_": 0
+    },
+    {
+     "block": "blk_4_2",
+     "result": "removed",
+     "standing": false,
+     "moved_cm": 12.6,
+     "peak_N": 0.65,
+     "tower_shift_cm": 160.4,
+     "pass_": 0
+    }
+   ]
+  },
+  {
+   "i": 4,
+   "who": "policy",
+   "profile": "advanced",
+   "friction": 0.38880522051971866,
+   "score": 0,
+   "standing": true,
+   "attempts": [
+    {
+     "block": "blk_4_1",
+     "result": "stuck",
+     "standing": true,
+     "moved_cm": 0.0,
+     "peak_N": 2.62,
+     "tower_shift_cm": 0.0,
+     "pass_": 0
+    },
+    {
+     "block": "blk_4_0",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 0.0,
+     "peak_N": 1.04,
+     "tower_shift_cm": 0.0,
+     "pass_": 0
+    },
+    {
+     "block": "blk_4_2",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 0.0,
+     "peak_N": 0.0,
+     "tower_shift_cm": 0.0,
+     "pass_": 0
+    },
+    {
+     "block": "blk_6_1",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 0.0,
+     "peak_N": 0.0,
+     "tower_shift_cm": 0.0,
+     "pass_": 0
+    },
+    {
+     "block": "blk_6_0",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 3.6,
+     "peak_N": 0.0,
+     "tower_shift_cm": 4.3,
+     "pass_": 0
+    },
+    {
+     "block": "blk_6_2",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 0.6,
+     "peak_N": 0.0,
+     "tower_shift_cm": 4.3,
+     "pass_": 0
+    },
+    {
+     "block": "blk_8_1",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 6.0,
+     "peak_N": 0.0,
+     "tower_shift_cm": 8.1,
+     "pass_": 0
+    },
+    {
+     "block": "blk_8_0",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 5.5,
+     "peak_N": 0.0,
+     "tower_shift_cm": 6.0,
+     "pass_": 0
+    },
+    {
+     "block": "blk_8_2",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 0.9,
+     "peak_N": 0.0,
+     "tower_shift_cm": 6.0,
+     "pass_": 0
+    },
+    {
+     "block": "blk_10_1",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 3.8,
+     "peak_N": 0.0,
+     "tower_shift_cm": 6.1,
+     "pass_": 0
+    }
+   ]
+  },
+  {
+   "i": 5,
+   "who": "policy",
+   "profile": "advanced",
+   "friction": 0.38268662928334757,
+   "score": 2,
+   "standing": true,
+   "attempts": [
+    {
+     "block": "blk_4_1",
+     "result": "removed",
+     "standing": true,
+     "moved_cm": 7.3,
+     "peak_N": 2.2,
+     "tower_shift_cm": 0.2,
+     "pass_": 0
+    },
+    {
+     "block": "blk_6_1",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": -0.2,
+     "peak_N": 0.0,
+     "tower_shift_cm": 1.2,
+     "pass_": 0
+    },
+    {
+     "block": "blk_6_0",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 1.8,
+     "peak_N": 0.0,
+     "tower_shift_cm": 1.9,
+     "pass_": 0
+    },
+    {
+     "block": "blk_6_2",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 1.6,
+     "peak_N": 0.0,
+     "tower_shift_cm": 3.6,
+     "pass_": 0
+    },
+    {
+     "block": "blk_8_1",
+     "result": "removed",
+     "standing": true,
+     "moved_cm": 6.8,
+     "peak_N": 0.0,
+     "tower_shift_cm": 8.2,
+     "pass_": 0
+    },
+    {
+     "block": "blk_10_1",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 5.7,
+     "peak_N": 0.0,
+     "tower_shift_cm": 6.8,
+     "pass_": 0
+    },
+    {
+     "block": "blk_10_0",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 6.6,
+     "peak_N": 0.0,
+     "tower_shift_cm": 6.7,
+     "pass_": 0
+    },
+    {
+     "block": "blk_10_2",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 4.5,
+     "peak_N": 0.0,
+     "tower_shift_cm": 6.8,
+     "pass_": 0
+    }
+   ]
+  },
+  {
+   "i": 6,
+   "who": "policy",
+   "profile": "advanced",
+   "friction": 0.3547193396279824,
+   "score": 1,
+   "standing": true,
+   "attempts": [
+    {
+     "block": "blk_4_1",
+     "result": "removed",
+     "standing": true,
+     "moved_cm": 7.7,
+     "peak_N": 1.36,
+     "tower_shift_cm": 5.1,
+     "pass_": 0
+    },
+    {
+     "block": "blk_6_1",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 1.3,
+     "peak_N": 0.0,
+     "tower_shift_cm": 2.2,
+     "pass_": 0
+    },
+    {
+     "block": "blk_6_0",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 1.2,
+     "peak_N": 0.0,
+     "tower_shift_cm": 2.7,
+     "pass_": 0
+    },
+    {
+     "block": "blk_6_2",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 2.1,
+     "peak_N": 0.0,
+     "tower_shift_cm": 2.8,
+     "pass_": 0
+    },
+    {
+     "block": "blk_8_1",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 6.5,
+     "peak_N": 0.0,
+     "tower_shift_cm": 7.5,
+     "pass_": 0
+    },
+    {
+     "block": "blk_8_0",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 5.3,
+     "peak_N": 0.0,
+     "tower_shift_cm": 5.8,
+     "pass_": 0
+    },
+    {
+     "block": "blk_8_2",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 4.6,
+     "peak_N": 0.0,
+     "tower_shift_cm": 5.9,
+     "pass_": 0
+    },
+    {
+     "block": "blk_10_1",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 5.6,
+     "peak_N": 0.0,
+     "tower_shift_cm": 6.0,
+     "pass_": 0
+    },
+    {
+     "block": "blk_10_0",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 6.0,
+     "peak_N": 0.0,
+     "tower_shift_cm": 6.0,
+     "pass_": 0
+    },
+    {
+     "block": "blk_10_2",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 5.2,
+     "peak_N": 0.0,
+     "tower_shift_cm": 6.1,
+     "pass_": 0
+    }
+   ]
+  },
+  {
+   "i": 7,
+   "who": "policy",
+   "profile": "advanced",
+   "friction": 0.4346390417401184,
+   "score": 1,
+   "standing": true,
+   "attempts": [
+    {
+     "block": "blk_4_1",
+     "result": "removed",
+     "standing": true,
+     "moved_cm": 6.6,
+     "peak_N": 2.07,
+     "tower_shift_cm": 0.4,
+     "pass_": 0
+    },
+    {
+     "block": "blk_6_1",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 0.0,
+     "peak_N": 0.0,
+     "tower_shift_cm": 2.3,
+     "pass_": 0
+    },
+    {
+     "block": "blk_6_0",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 0.1,
+     "peak_N": 0.0,
+     "tower_shift_cm": 2.3,
+     "pass_": 0
+    },
+    {
+     "block": "blk_6_2",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": -0.0,
+     "peak_N": 0.0,
+     "tower_shift_cm": 2.3,
+     "pass_": 0
+    },
+    {
+     "block": "blk_8_1",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 5.5,
+     "peak_N": 0.0,
+     "tower_shift_cm": 6.2,
+     "pass_": 0
+    },
+    {
+     "block": "blk_8_0",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 5.5,
+     "peak_N": 0.0,
+     "tower_shift_cm": 5.6,
+     "pass_": 0
+    },
+    {
+     "block": "blk_8_2",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 4.5,
+     "peak_N": 0.0,
+     "tower_shift_cm": 5.5,
+     "pass_": 0
+    },
+    {
+     "block": "blk_10_1",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 5.1,
+     "peak_N": 0.0,
+     "tower_shift_cm": 5.6,
+     "pass_": 0
+    },
+    {
+     "block": "blk_10_0",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 5.5,
+     "peak_N": 0.0,
+     "tower_shift_cm": 5.5,
+     "pass_": 0
+    },
+    {
+     "block": "blk_10_2",
+     "result": "pushed",
+     "standing": true,
+     "moved_cm": 4.8,
+     "peak_N": 0.0,
+     "tower_shift_cm": 5.6,
+     "pass_": 0
+    }
+   ]
+  }
+ ],
+ "teacher_demo_games": {
+  "n": 16,
+  "mean_score": 2.69,
+  "note": "scripted teacher on the 16 towers it completed while recording demos (seeds 4000+)"
+ }
+}

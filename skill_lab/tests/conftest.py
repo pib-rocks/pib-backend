@@ -35,6 +35,9 @@ def lab_env(tmp_path, monkeypatch):
     monkeypatch.setenv("SKILL_LAB__PATHS__ASSETS_DIR", str(ASSETS if has_assets() else tmp_path / "assets"))
     monkeypatch.setenv("SKILL_LAB_CLAUDE_MOCK", str(MOCK))
     monkeypatch.setenv("SKILL_LAB_CLAUDE_MOCK_DELAY", "0")
+    # the service's start-up does not copy the shipped twin files or look for pib's robot model in the tests
+    # (tests/test_twin_assets.py does that on purpose)
+    monkeypatch.setenv("SKILL_LAB__ASSETS__ASSEMBLE_ON_START", "false")
     monkeypatch.delenv("SKILL_LAB_CONFIG_OVERRIDE", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     # no rosbridge in the tests: the service does not watch pib's runner and motors (pibguard.Monitor)

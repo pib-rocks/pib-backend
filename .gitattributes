@@ -4,3 +4,6 @@
 
 # Exceptions for files with different line endings
 setup/dev_tools/local_cerebra_remote_deploy.sh text eol=crlf
+
+# Skill Lab twin files and networks: stored and checked out byte for byte (MANIFEST.json has their SHA-256)
+skill_lab/assets/** -text

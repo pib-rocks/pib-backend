@@ -1,0 +1,785 @@
+{
+ "summary": {
+  "policy": {
+   "n": 20,
+   "success": 17,
+   "rate": 0.85,
+   "mean_poured": 0.999074074074074,
+   "mean_spill": 0.0,
+   "median_back_mm": 6.078621133485304,
+   "median_done_s": 12.290000000000974
+  },
+  "expert": {
+   "n": 20,
+   "success": 20,
+   "rate": 1.0,
+   "mean_poured": 1.0,
+   "mean_spill": 0.0,
+   "median_back_mm": 4.893185033172571,
+   "median_done_s": 12.66
+  }
+ },
+ "seed0": 60000,
+ "ensemble_k": 0.05,
+ "policy_seconds": 20.0,
+ "first_policy": {
+  "n": 20,
+  "success": 12,
+  "rate": 0.6,
+  "mean_poured": 0.9,
+  "mean_spill": 0.019,
+  "median_back_mm": 6.735498546066409,
+  "seconds": 15.0,
+  "note": "trained with the teacher's idle frames; held the empty jug ~5 s before tilting back"
+ },
+ "note": "teacher releases the jug at 12.66 s in every demo (scripted timing); its episodes ran with a 15 s budget",
+ "episodes": [
+  {
+   "i": 0,
+   "who": "policy",
+   "n_beads": 41,
+   "glass": 41,
+   "spill": 0,
+   "jug": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.008,
+   "upright": 1.0,
+   "done_s": 13.460000000001365,
+   "success": true,
+   "from_log": true
+  },
+  {
+   "i": 1,
+   "who": "policy",
+   "n_beads": 40,
+   "glass": 40,
+   "spill": 0,
+   "jug": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.012,
+   "upright": 1.0,
+   "done_s": 11.74000000000079,
+   "success": true,
+   "from_log": true
+  },
+  {
+   "i": 2,
+   "who": "policy",
+   "n_beads": 49,
+   "glass": 49,
+   "spill": 0,
+   "jug": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.014,
+   "upright": 1.0,
+   "done_s": 11.540000000000724,
+   "success": true,
+   "from_log": true
+  },
+  {
+   "i": 3,
+   "who": "policy",
+   "n_beads": 48,
+   "glass": 48,
+   "spill": 0,
+   "jug": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.001,
+   "upright": 1.0,
+   "done_s": 11.80000000000081,
+   "success": true,
+   "from_log": true
+  },
+  {
+   "i": 4,
+   "who": "policy",
+   "n_beads": 57,
+   "glass": 57,
+   "spill": 0,
+   "jug": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.006,
+   "upright": 1.0,
+   "done_s": 11.900000000000844,
+   "success": true,
+   "from_log": true
+  },
+  {
+   "i": 5,
+   "who": "policy",
+   "n_beads": 51,
+   "glass": 51,
+   "spill": 0,
+   "jug": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.005,
+   "upright": 1.0,
+   "done_s": 12.680000000001105,
+   "success": true,
+   "from_log": true
+  },
+  {
+   "i": 6,
+   "who": "policy",
+   "n_beads": 45,
+   "glass": 45,
+   "spill": 0,
+   "jug": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.037,
+   "upright": 1.0,
+   "done_s": 12.240000000000958,
+   "success": false,
+   "from_log": true
+  },
+  {
+   "i": 7,
+   "who": "policy",
+   "n_beads": 54,
+   "glass": 53,
+   "spill": 0,
+   "jug": 1,
+   "poured": 0.9814814814814815,
+   "jug_back_m": 0.007,
+   "upright": 1.0,
+   "done_s": 12.380000000001004,
+   "success": true,
+   "from_log": true
+  },
+  {
+   "i": 8,
+   "who": "policy",
+   "n_beads": 53,
+   "glass": 53,
+   "spill": 0,
+   "jug": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.015,
+   "upright": 1.0,
+   "done_s": 11.600000000000744,
+   "success": true,
+   "from_log": true
+  },
+  {
+   "i": 9,
+   "who": "policy",
+   "n_beads": 57,
+   "glass": 57,
+   "spill": 0,
+   "jug": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.003,
+   "upright": 1.0,
+   "done_s": 13.540000000001392,
+   "success": true,
+   "from_log": true
+  },
+  {
+   "i": 10,
+   "who": "policy",
+   "n_beads": 48,
+   "glass": 48,
+   "spill": 0,
+   "jug": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.008,
+   "upright": 1.0,
+   "done_s": 13.180000000001272,
+   "success": true,
+   "from_log": true
+  },
+  {
+   "i": 11,
+   "who": "policy",
+   "n_beads": 50,
+   "glass": 50,
+   "spill": 0,
+   "jug": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.002,
+   "upright": 1.0,
+   "done_s": 12.380000000001004,
+   "success": true,
+   "from_log": true
+  },
+  {
+   "i": 12,
+   "who": "policy",
+   "n_beads": 59,
+   "glass": 59,
+   "spill": 0,
+   "jug": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.005,
+   "upright": 1.0,
+   "done_s": 12.600000000001078,
+   "success": true,
+   "from_log": true
+  },
+  {
+   "i": 13,
+   "who": "policy",
+   "n_beads": 55,
+   "glass": 55,
+   "spill": 0,
+   "jug": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.005,
+   "upright": 1.0,
+   "done_s": 13.840000000001492,
+   "success": true,
+   "from_log": true
+  },
+  {
+   "i": 14,
+   "who": "policy",
+   "n_beads": 37,
+   "glass": 37,
+   "spill": 0,
+   "jug": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.003,
+   "upright": 1.0,
+   "done_s": 11.760000000000797,
+   "success": true,
+   "from_log": true
+  },
+  {
+   "i": 15,
+   "who": "policy",
+   "n_beads": 56,
+   "glass": 56,
+   "spill": 0,
+   "jug": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.002,
+   "upright": 1.0,
+   "done_s": 11.960000000000864,
+   "success": true,
+   "from_log": true
+  },
+  {
+   "i": 16,
+   "who": "policy",
+   "n_beads": 43,
+   "glass": 43,
+   "spill": 0,
+   "jug": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.022,
+   "upright": 0.95,
+   "done_s": null,
+   "success": false,
+   "from_log": true
+  },
+  {
+   "i": 17,
+   "who": "policy",
+   "jug_xy": [
+    -0.3720609286584293,
+    -0.33183794723764237
+   ],
+   "glass_xy": [
+    -0.21890558845777877,
+    -0.34974890583595486
+   ],
+   "n_beads": 45,
+   "friction": 0.22066899293720788,
+   "glass": 45,
+   "jug": 0,
+   "spill": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.004420830998428356,
+   "upright": 0.9999999999999538,
+   "released": true,
+   "success": true,
+   "done_s": 12.200000000000944
+  },
+  {
+   "i": 18,
+   "who": "policy",
+   "jug_xy": [
+    -0.3982684862547107,
+    -0.26468202750130254
+   ],
+   "glass_xy": [
+    -0.21899064729463694,
+    -0.34684972858015306
+   ],
+   "n_beads": 45,
+   "friction": 0.2969915777901444,
+   "glass": 45,
+   "jug": 0,
+   "spill": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.006157242266970608,
+   "upright": 0.9999999999999525,
+   "released": true,
+   "success": true,
+   "done_s": 12.340000000000991
+  },
+  {
+   "i": 19,
+   "who": "policy",
+   "jug_xy": [
+    -0.3162781832758128,
+    -0.27603249195225005
+   ],
+   "glass_xy": [
+    -0.2125931653235945,
+    -0.34727632604663594
+   ],
+   "n_beads": 57,
+   "friction": 0.2587932913112682,
+   "glass": 57,
+   "jug": 0,
+   "spill": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.06970756233138467,
+   "upright": 0.9597823718839168,
+   "released": false,
+   "success": false,
+   "done_s": null
+  },
+  {
+   "i": 0,
+   "who": "expert",
+   "jug_xy": [
+    -0.3598762051653528,
+    -0.30810192526494584
+   ],
+   "glass_xy": [
+    -0.22134417279830754,
+    -0.34572874793837904
+   ],
+   "n_beads": 41,
+   "friction": 0.3118493390074075,
+   "glass": 41,
+   "jug": 0,
+   "spill": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.004735892473637645,
+   "upright": 0.9999999999998852,
+   "released": true,
+   "success": true
+  },
+  {
+   "i": 1,
+   "who": "expert",
+   "jug_xy": [
+    -0.4246784570791259,
+    -0.30596546435629973
+   ],
+   "glass_xy": [
+    -0.2058248686426231,
+    -0.33367637128025157
+   ],
+   "n_beads": 40,
+   "friction": 0.21631101458383833,
+   "glass": 40,
+   "jug": 0,
+   "spill": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.006458630056625861,
+   "upright": 0.9999999999999085,
+   "released": true,
+   "success": true
+  },
+  {
+   "i": 2,
+   "who": "expert",
+   "jug_xy": [
+    -0.3521685565124035,
+    -0.3468229093081852
+   ],
+   "glass_xy": [
+    -0.20978930693027834,
+    -0.3403039555792347
+   ],
+   "n_beads": 49,
+   "friction": 0.21526300115979916,
+   "glass": 49,
+   "jug": 0,
+   "spill": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.005436371003625977,
+   "upright": 0.9999999999999056,
+   "released": true,
+   "success": true
+  },
+  {
+   "i": 3,
+   "who": "expert",
+   "jug_xy": [
+    -0.3260260323221815,
+    -0.2618799571444624
+   ],
+   "glass_xy": [
+    -0.23210956932274296,
+    -0.3345770212862852
+   ],
+   "n_beads": 48,
+   "friction": 0.2699920060537401,
+   "glass": 48,
+   "jug": 0,
+   "spill": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.003758107052791632,
+   "upright": 0.9999999999999463,
+   "released": true,
+   "success": true
+  },
+  {
+   "i": 4,
+   "who": "expert",
+   "jug_xy": [
+    -0.3649475238093188,
+    -0.2683264805892146
+   ],
+   "glass_xy": [
+    -0.20871487419304505,
+    -0.3311782398490076
+   ],
+   "n_beads": 57,
+   "friction": 0.2905581526402709,
+   "glass": 57,
+   "jug": 0,
+   "spill": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.004416143275094604,
+   "upright": 0.999999999999935,
+   "released": true,
+   "success": true
+  },
+  {
+   "i": 5,
+   "who": "expert",
+   "jug_xy": [
+    -0.35439771413684257,
+    -0.3156228250418554
+   ],
+   "glass_xy": [
+    -0.2165139555747033,
+    -0.35159229124664304
+   ],
+   "n_beads": 51,
+   "friction": 0.2542355034062725,
+   "glass": 51,
+   "jug": 0,
+   "spill": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.004880721739568133,
+   "upright": 0.9999999999999216,
+   "released": true,
+   "success": true
+  },
+  {
+   "i": 6,
+   "who": "expert",
+   "jug_xy": [
+    -0.38046402900359766,
+    -0.3426109529812711
+   ],
+   "glass_xy": [
+    -0.2217137023698756,
+    -0.3415337412655286
+   ],
+   "n_beads": 45,
+   "friction": 0.2125239027385828,
+   "glass": 45,
+   "jug": 0,
+   "spill": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.006857711267444582,
+   "upright": 0.9999999999998508,
+   "released": true,
+   "success": true
+  },
+  {
+   "i": 7,
+   "who": "expert",
+   "jug_xy": [
+    -0.3992447594177546,
+    -0.2931950657193522
+   ],
+   "glass_xy": [
+    -0.22499064897325244,
+    -0.3381642099163219
+   ],
+   "n_beads": 54,
+   "friction": 0.16780697424351543,
+   "glass": 54,
+   "jug": 0,
+   "spill": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.004218722902981992,
+   "upright": 0.9999999999998767,
+   "released": true,
+   "success": true
+  },
+  {
+   "i": 8,
+   "who": "expert",
+   "jug_xy": [
+    -0.3451830545986584,
+    -0.34759574370217106
+   ],
+   "glass_xy": [
+    -0.20748445420428818,
+    -0.3444745630661379
+   ],
+   "n_beads": 53,
+   "friction": 0.15077413843284485,
+   "glass": 53,
+   "jug": 0,
+   "spill": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.005823914061706507,
+   "upright": 0.9999999999999306,
+   "released": true,
+   "success": true
+  },
+  {
+   "i": 9,
+   "who": "expert",
+   "jug_xy": [
+    -0.39780058003427327,
+    -0.24656214707538865
+   ],
+   "glass_xy": [
+    -0.22378780368883985,
+    -0.3427443001078221
+   ],
+   "n_beads": 57,
+   "friction": 0.18290571354800986,
+   "glass": 57,
+   "jug": 0,
+   "spill": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.004905648326777009,
+   "upright": 0.9999999999999509,
+   "released": true,
+   "success": true
+  },
+  {
+   "i": 10,
+   "who": "expert",
+   "jug_xy": [
+    -0.3518149586623974,
+    -0.34414784474530485
+   ],
+   "glass_xy": [
+    -0.22386863879196597,
+    -0.3559521346364149
+   ],
+   "n_beads": 48,
+   "friction": 0.21457337480000038,
+   "glass": 48,
+   "jug": 0,
+   "spill": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.006123958986209613,
+   "upright": 0.9999999999999784,
+   "released": true,
+   "success": true
+  },
+  {
+   "i": 11,
+   "who": "expert",
+   "jug_xy": [
+    -0.4336706099915133,
+    -0.24131067047223548
+   ],
+   "glass_xy": [
+    -0.2235245326436237,
+    -0.34481111583649726
+   ],
+   "n_beads": 50,
+   "friction": 0.34845339013530746,
+   "glass": 50,
+   "jug": 0,
+   "spill": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.004116564222218329,
+   "upright": 0.9999999999998519,
+   "released": true,
+   "success": true
+  },
+  {
+   "i": 12,
+   "who": "expert",
+   "jug_xy": [
+    -0.3342909466344464,
+    -0.3532030707231735
+   ],
+   "glass_xy": [
+    -0.20444135766436816,
+    -0.346587408789373
+   ],
+   "n_beads": 59,
+   "friction": 0.32841108141499953,
+   "glass": 59,
+   "jug": 0,
+   "spill": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.005198449363980038,
+   "upright": 0.9999999999999288,
+   "released": true,
+   "success": true
+  },
+  {
+   "i": 13,
+   "who": "expert",
+   "jug_xy": [
+    -0.3602291969956963,
+    -0.24723439895074825
+   ],
+   "glass_xy": [
+    -0.2098032418787821,
+    -0.3412821778962868
+   ],
+   "n_beads": 55,
+   "friction": 0.15676133751353585,
+   "glass": 55,
+   "jug": 0,
+   "spill": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.004207495156668492,
+   "upright": 0.9999999999999629,
+   "released": true,
+   "success": true
+  },
+  {
+   "i": 14,
+   "who": "expert",
+   "jug_xy": [
+    -0.3695339118608113,
+    -0.30256228957598696
+   ],
+   "glass_xy": [
+    -0.21414633938057367,
+    -0.34184110380447447
+   ],
+   "n_beads": 37,
+   "friction": 0.21296273766051957,
+   "glass": 37,
+   "jug": 0,
+   "spill": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.004836773735093711,
+   "upright": 0.9999999999999749,
+   "released": true,
+   "success": true
+  },
+  {
+   "i": 15,
+   "who": "expert",
+   "jug_xy": [
+    -0.4139996147256744,
+    -0.30162104587652294
+   ],
+   "glass_xy": [
+    -0.2181116024062671,
+    -0.34126436498014323
+   ],
+   "n_beads": 56,
+   "friction": 0.3030879641556089,
+   "glass": 56,
+   "jug": 0,
+   "spill": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.004196791577868983,
+   "upright": 0.9999999999998985,
+   "released": true,
+   "success": true
+  },
+  {
+   "i": 16,
+   "who": "expert",
+   "jug_xy": [
+    -0.3622574792565214,
+    -0.3531208457849433
+   ],
+   "glass_xy": [
+    -0.22741925924094034,
+    -0.34163567650635007
+   ],
+   "n_beads": 43,
+   "friction": 0.31420182180039147,
+   "glass": 43,
+   "jug": 0,
+   "spill": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.00595013067526445,
+   "upright": 0.9999999999999537,
+   "released": true,
+   "success": true
+  },
+  {
+   "i": 17,
+   "who": "expert",
+   "jug_xy": [
+    -0.3720609286584293,
+    -0.33183794723764237
+   ],
+   "glass_xy": [
+    -0.21890558845777877,
+    -0.34974890583595486
+   ],
+   "n_beads": 45,
+   "friction": 0.22066899293720788,
+   "glass": 45,
+   "jug": 0,
+   "spill": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.006243063436854593,
+   "upright": 0.9999999999998956,
+   "released": true,
+   "success": true
+  },
+  {
+   "i": 18,
+   "who": "expert",
+   "jug_xy": [
+    -0.3982684862547107,
+    -0.26468202750130254
+   ],
+   "glass_xy": [
+    -0.21899064729463694,
+    -0.34684972858015306
+   ],
+   "n_beads": 45,
+   "friction": 0.2969915777901444,
+   "glass": 45,
+   "jug": 0,
+   "spill": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.004187238014136232,
+   "upright": 0.9999999999999347,
+   "released": true,
+   "success": true
+  },
+  {
+   "i": 19,
+   "who": "expert",
+   "jug_xy": [
+    -0.3162781832758128,
+    -0.27603249195225005
+   ],
+   "glass_xy": [
+    -0.2125931653235945,
+    -0.34727632604663594
+   ],
+   "n_beads": 57,
+   "friction": 0.2587932913112682,
+   "glass": 57,
+   "jug": 0,
+   "spill": 0,
+   "poured": 1.0,
+   "jug_back_m": 0.005004894419098572,
+   "upright": 0.999999999999894,
+   "released": true,
+   "success": true
+  }
+ ]
+}

@@ -33,9 +33,29 @@ def _srgb_to_linear(c: np.ndarray) -> np.ndarray:
 
 
 def _key(model_xml: Path) -> str:
+    from . import twin_assets
     h = hashlib.sha256(model_xml.read_bytes())
     h.update(f"format {FORMAT}".encode())
+    h.update(twin_assets.display_key().encode())      # new display meshes (pib's robot model) -> new folder
     return h.hexdigest()[:12]
+
+
+def _compile(xml: Path):
+    """The model with its display meshes; geoms whose display mesh is missing are left out."""
+    import mujoco
+    from . import twin_assets
+    missing = {Path(f).name[:-4] for f in twin_assets.missing_display(xml.parent)}
+    if not missing:
+        return mujoco.MjModel.from_xml_path(str(xml))
+    names = {f"vis_{m}" for m in missing}
+    keep = [line for line in xml.read_text().splitlines(keepends=True)
+            if not any(f'name="{n}"' in line or f'mesh="{n}"' in line for n in names)]
+    tmp = xml.with_name(f".viewer-{os.getpid()}.xml")
+    tmp.write_text("".join(keep))
+    try:
+        return mujoco.MjModel.from_xml_path(str(tmp))
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def target_dir() -> Path:
@@ -164,7 +184,7 @@ def build(out_dir: Path) -> Path:
     s = settings()
     cfg = s.get("viewer_model", {}) or {}
     xml = s.model_dir / "pib.xml"
-    m = mujoco.MjModel.from_xml_path(str(xml))
+    m = _compile(xml)
     textures = _textures(xml)
     groups = set(cfg.get("geom_groups", [1, 2]))
     tmp = out_dir.with_name(out_dir.name + f".tmp-{os.getpid()}")
@@ -221,10 +241,16 @@ def build(out_dir: Path) -> Path:
 
 def ensure() -> Path:
     """The folder with the current model's viewer files, built on first use."""
+    from . import twin_assets
     out = target_dir()
     if (out / "model.json").exists():
         return out
     with _lock:
+        if twin_assets.status().get("source") == "shipped":
+            info = twin_assets.ensure_display()      # display meshes from pib's robot model, if not made yet
+            if info.get("display") == "waiting":
+                raise RuntimeError(info.get("detail", "the twin's display meshes are not made yet"))
+            out = target_dir()
         if not (out / "model.json").exists():
             out.parent.mkdir(parents=True, exist_ok=True)
             build(out)

@@ -1,0 +1,206 @@
+{
+ "source": "pib-rocks/pib-3d urdf/pib.control.urdf",
+ "fixes": [
+  "visual meshes from tools/build_visuals.py: CAD normals kept, 1575930 CAD triangles simplified seam-aware to 718170; display, camera and buttons modelled at the openings measured in the CAD (geom group 1)",
+  "rotation_inner_shoulder: continuous -> +-90.0 deg (motor limit from pib-sdk)",
+  "rotation_wrist_left: continuous -> +-30.0 deg (motor limit from pib-sdk)",
+  "rotation_inner_shoulder_1: continuous -> +-90.0 deg (motor limit from pib-sdk)",
+  "rotation_wrist_right: continuous -> +-30.0 deg (motor limit from pib-sdk)",
+  "locked at rest pose (not drivable on the robot): ['d58_thumb_tip_1_hinge', 'd58_thumb_tip_hinge', 'dof_wrist', 'dof_wrist_1', 'lower_door_rotation', 'upper_door_rotation']",
+  "16 finger followers coupled to their knuckle via equality constraints",
+  "26 position actuators named after pib-backend motors",
+  "servo model per joint from pib#5 Advanced's motor table: ST3200 at the vertical shoulders and elbows (the CAD shows STS3095 there), STS3095 at horizontal shoulders and upper-arm rotation, STS3215 elsewhere; kp = stall torque / 0.1 rad; the links' weight is carried through the servos (actuatorgravcomp) and clamped to their stall torque"
+ ],
+ "links": {
+  "a81_motor_shaft": {
+   "visual_meshes": 9,
+   "parts": 9
+  },
+  "a71_inner_part": {
+   "visual_meshes": 1,
+   "parts": 2
+  },
+  "root": {
+   "visual_meshes": 9,
+   "parts": 30
+  },
+  "b44_electronics_back": {
+   "visual_meshes": 1,
+   "parts": 1
+  },
+  "b46_power_back": {
+   "visual_meshes": 1,
+   "parts": 1
+  },
+  "c09_central_rotator_connector": {
+   "visual_meshes": 2,
+   "parts": 4
+  },
+  "c09_central_rotator_connector_1": {
+   "visual_meshes": 2,
+   "parts": 7
+  },
+  "c09_central_rotator_connector_2": {
+   "visual_meshes": 2,
+   "parts": 7
+  },
+  "c09_central_rotator_connector_3": {
+   "visual_meshes": 2,
+   "parts": 4
+  },
+  "d01_r_palm_right": {
+   "visual_meshes": 2,
+   "parts": 12
+  },
+  "d01_l_palm_left": {
+   "visual_meshes": 2,
+   "parts": 12
+  },
+  "c36_elbow_lower_shell": {
+   "visual_meshes": 2,
+   "parts": 3
+  },
+  "c36_elbow_lower_shell_1": {
+   "visual_meshes": 2,
+   "parts": 3
+  },
+  "c64_motor_axis_cap_inner_shoulder": {
+   "visual_meshes": 2,
+   "parts": 6
+  },
+  "c64_motor_axis_cap_inner_shoulder_1": {
+   "visual_meshes": 2,
+   "parts": 6
+  },
+  "c69_inner_part_outer_shoulder": {
+   "visual_meshes": 2,
+   "parts": 3
+  },
+  "c69_inner_part_outer_shoulder_1": {
+   "visual_meshes": 2,
+   "parts": 3
+  },
+  "d13_r_thumb_rotator_right": {
+   "visual_meshes": 1,
+   "parts": 1
+  },
+  "d13_l_thumb_rotator_left": {
+   "visual_meshes": 1,
+   "parts": 1
+  },
+  "d52_finger_proximal": {
+   "visual_meshes": 2,
+   "parts": 2
+  },
+  "d52_finger_proximal_1": {
+   "visual_meshes": 2,
+   "parts": 2
+  },
+  "d52_finger_proximal_2": {
+   "visual_meshes": 2,
+   "parts": 2
+  },
+  "d52_finger_proximal_3": {
+   "visual_meshes": 2,
+   "parts": 2
+  },
+  "d52_finger_proximal_4": {
+   "visual_meshes": 2,
+   "parts": 2
+  },
+  "d52_finger_proximal_5": {
+   "visual_meshes": 2,
+   "parts": 2
+  },
+  "d52_finger_proximal_6": {
+   "visual_meshes": 2,
+   "parts": 2
+  },
+  "d52_finger_proximal_7": {
+   "visual_meshes": 2,
+   "parts": 2
+  },
+  "d54_finger_distal": {
+   "visual_meshes": 2,
+   "parts": 2
+  },
+  "d54_finger_distal_1": {
+   "visual_meshes": 2,
+   "parts": 2
+  },
+  "d54_finger_distal_2": {
+   "visual_meshes": 2,
+   "parts": 2
+  },
+  "d54_finger_distal_3": {
+   "visual_meshes": 2,
+   "parts": 2
+  },
+  "d54_finger_distal_4": {
+   "visual_meshes": 2,
+   "parts": 2
+  },
+  "d54_finger_distal_5": {
+   "visual_meshes": 2,
+   "parts": 2
+  },
+  "d54_finger_distal_6": {
+   "visual_meshes": 2,
+   "parts": 2
+  },
+  "d54_finger_distal_7": {
+   "visual_meshes": 2,
+   "parts": 2
+  },
+  "d55_finger_tip": {
+   "visual_meshes": 2,
+   "parts": 2
+  },
+  "d55_finger_tip_1": {
+   "visual_meshes": 2,
+   "parts": 2
+  },
+  "d55_finger_tip_2": {
+   "visual_meshes": 2,
+   "parts": 2
+  },
+  "d55_finger_tip_3": {
+   "visual_meshes": 2,
+   "parts": 2
+  },
+  "d55_finger_tip_4": {
+   "visual_meshes": 2,
+   "parts": 2
+  },
+  "d55_finger_tip_5": {
+   "visual_meshes": 2,
+   "parts": 2
+  },
+  "d55_finger_tip_6": {
+   "visual_meshes": 2,
+   "parts": 2
+  },
+  "d55_finger_tip_7": {
+   "visual_meshes": 2,
+   "parts": 2
+  },
+  "d57_thumb_proximal": {
+   "visual_meshes": 2,
+   "parts": 2
+  },
+  "d57_thumb_proximal_1": {
+   "visual_meshes": 2,
+   "parts": 2
+  },
+  "d58_thumb_tip": {
+   "visual_meshes": 2,
+   "parts": 2
+  },
+  "d58_thumb_tip_1": {
+   "visual_meshes": 2,
+   "parts": 2
+  }
+ },
+ "triangles_cad": 1575930,
+ "triangles_visual": 718170
+}

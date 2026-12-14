@@ -17,12 +17,29 @@ is checked against a schema. Everything else is fixed code driven by the files i
 | `pibsim/`, `pibsim_tools/` | the sim code from the pib-sim-video laptop folder (3-17 Nov 2026), unchanged |
 | `tests/` | pytest suite (`pytest skill_lab/tests`) |
 
-## Data (not in git)
+## Twin files and networks (no separate download)
 
-`/data/skill-lab/assets/` holds the twin model (`model/pib.xml`, `model/meshes/`), the networks of
-the built-in skills (`networks/*.npz`) and optional videos (`videos/*.mp4`). Install it with
-`setup/installation_scripts/install_skill_lab_data.sh` (a zip given by `PIB_SKILL_LAB_DATA_ZIP` or
-`PIB_SKILL_LAB_DATA_URL`). Skills, jobs and run replays are written next to it.
+`/data/skill-lab/assets/` holds the twin model (`model/pib.xml`, `model/meshes/`) and the networks of
+the built-in skills (`networks/`). The service makes it on its first start (`skill_lab/twin_assets.py`)
+from two things every pib already has:
+
+- `skill_lab/assets/` in this repository: the twin's physics (`pib.xml`, the 47 collision hulls, the
+  cups, the modelled camera, display and buttons, the textures) and the three trained networks with
+  their training records, 40 MB, listed with their SHA-256 in `assets/MANIFEST.json`;
+- pib's robot model (pib-rocks/pib-3d), which setup installs for the Movement tab and pib's API serves
+  under `/robot-model/`: the display meshes are made from it, part by part, with the colour rule and
+  triangle counts in `assets/model/display_from_pib3d.json` (about 10 s on a Raspberry Pi 5).
+
+The display meshes only change how the twin looks in the replay viewer: every task scene drops them and
+the simulated camera sees the collision shapes, so the networks and the test results do not depend on
+pib-3d. A new robot model (when pib-backend bumps `robot_model_version.txt`) is used only if every part
+lines up with its collision shape; otherwise the display made before stays and `GET /status` says why.
+
+Nothing is overwritten: an assets folder installed from the old Skill Lab data zip
+(`setup/installation_scripts/install_skill_lab_data.sh` with `PIB_SKILL_LAB_DATA_ZIP` or
+`PIB_SKILL_LAB_DATA_URL`) is used as it is, and an older shipped set or display is moved aside with a
+timestamp. After changing a file in `assets/`, run `python -m skill_lab.twin_assets manifest`.
+Skills, jobs and run replays are written next to the assets folder.
 
 ## Run locally
 

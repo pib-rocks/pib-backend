@@ -1,0 +1,310 @@
+{
+ "format": 1,
+ "about": "How the twin's display meshes are made from pib's robot model (pib-rocks/pib-3d), the one setup installs for the Movement tab: every triangle of a link's GLB goes to the twin material its colour names here, into model/meshes/vis/<link>__<material>.obj, the files pib.xml references. Worked out on 14 Dec 2026 against the display meshes of skill-lab-data.zip (sha256 b8355a57...): the same CAD (1,575,930 triangles, frames within 0.01 mm) and this rule gives back each material's surface area (median difference 0.02 %). Each file is then welded and simplified (pyfqmr, quadric error, borders kept) to the triangle count of the zip's file in 'triangles', which gives the same accuracy as the zip's meshes (median 0.43 mm against 0.37 mm from the CAD surface, 99th percentile) and the same memory and download sizes. Normals are smooth across panels and sharp where faces meet at more than 'crease_deg' (MuJoCo and the replay viewer use them).",
+ "robot_model": {
+  "version": "v0.11.6",
+  "sha256": "7954575a4bca8942a074abfebd9744e0ead5e6e20bf99a310e82b50c680cc251",
+  "triangles": 1575930
+ },
+ "default_by_colour": {
+  "c230_230_230": "white_pla",
+  "c232_232_232": "white_pla",
+  "c60_60_60": "dark_pla",
+  "c40_40_41": "logo_black",
+  "c230_0_126": "logo_red",
+  "c0_159_227": "logo_blue",
+  "c149_27_129": "logo_purple"
+ },
+ "colours": {
+  "a71_inner_part": {
+   "c60_60_60": "dark_pla"
+  },
+  "a81_motor_shaft": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "dark_pla"
+  },
+  "b44_electronics_back": {
+   "c230_230_230": "white_pla"
+  },
+  "b46_power_back": {
+   "c230_230_230": "white_pla"
+  },
+  "c09_central_rotator_connector": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "dark_pla"
+  },
+  "c09_central_rotator_connector_1": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "dark_pla"
+  },
+  "c09_central_rotator_connector_2": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "dark_pla"
+  },
+  "c09_central_rotator_connector_3": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "dark_pla"
+  },
+  "c36_elbow_lower_shell": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "dark_pla"
+  },
+  "c36_elbow_lower_shell_1": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "dark_pla"
+  },
+  "c64_motor_axis_cap_inner_shoulder": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "dark_pla"
+  },
+  "c64_motor_axis_cap_inner_shoulder_1": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "dark_pla"
+  },
+  "c69_inner_part_outer_shoulder": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "dark_pla"
+  },
+  "c69_inner_part_outer_shoulder_1": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "dark_pla"
+  },
+  "d01_l_palm_left": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d01_r_palm_right": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d13_l_thumb_rotator_left": {
+   "c230_230_230": "white_pla"
+  },
+  "d13_r_thumb_rotator_right": {
+   "c230_230_230": "white_pla"
+  },
+  "d52_finger_proximal": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d52_finger_proximal_1": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d52_finger_proximal_2": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d52_finger_proximal_3": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d52_finger_proximal_4": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d52_finger_proximal_5": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d52_finger_proximal_6": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d52_finger_proximal_7": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d54_finger_distal": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d54_finger_distal_1": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d54_finger_distal_2": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d54_finger_distal_3": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d54_finger_distal_4": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d54_finger_distal_5": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d54_finger_distal_6": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d54_finger_distal_7": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d55_finger_tip": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d55_finger_tip_1": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d55_finger_tip_2": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d55_finger_tip_3": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d55_finger_tip_4": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d55_finger_tip_5": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d55_finger_tip_6": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d55_finger_tip_7": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d57_thumb_proximal": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d57_thumb_proximal_1": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d58_thumb_tip": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "d58_thumb_tip_1": {
+   "c230_230_230": "white_pla",
+   "c60_60_60": "tpu_skin"
+  },
+  "root": {
+   "c0_159_227": "logo_blue",
+   "c149_27_129": "logo_purple",
+   "c230_0_126": "logo_red",
+   "c230_230_230": "white_pla",
+   "c232_232_232": "white_pla",
+   "c40_40_41": "logo_black",
+   "c60_60_60": "dark_pla"
+  }
+ },
+ "simplify": {
+  "weld_decimals": 7,
+  "aggressiveness": 7,
+  "preserve_border": true,
+  "keep_fraction_default": 0.455,
+  "crease_deg": 40
+ },
+ "triangles": {
+  "vis/a71_inner_part__dark_pla.obj": 5066,
+  "vis/a81_motor_shaft__dark_pla.obj": 1864,
+  "vis/a81_motor_shaft__white_pla.obj": 27384,
+  "vis/b44_electronics_back__white_pla.obj": 3840,
+  "vis/b46_power_back__white_pla.obj": 3548,
+  "vis/c09_central_rotator_connector_1__dark_pla.obj": 7386,
+  "vis/c09_central_rotator_connector_1__white_pla.obj": 19846,
+  "vis/c09_central_rotator_connector_2__dark_pla.obj": 7386,
+  "vis/c09_central_rotator_connector_2__white_pla.obj": 19846,
+  "vis/c09_central_rotator_connector_3__dark_pla.obj": 1392,
+  "vis/c09_central_rotator_connector_3__white_pla.obj": 15806,
+  "vis/c09_central_rotator_connector__dark_pla.obj": 1382,
+  "vis/c09_central_rotator_connector__white_pla.obj": 15690,
+  "vis/c36_elbow_lower_shell_1__dark_pla.obj": 14598,
+  "vis/c36_elbow_lower_shell_1__white_pla.obj": 2680,
+  "vis/c36_elbow_lower_shell__dark_pla.obj": 14598,
+  "vis/c36_elbow_lower_shell__white_pla.obj": 2680,
+  "vis/c64_motor_axis_cap_inner_shoulder_1__dark_pla.obj": 10908,
+  "vis/c64_motor_axis_cap_inner_shoulder_1__white_pla.obj": 16652,
+  "vis/c64_motor_axis_cap_inner_shoulder__dark_pla.obj": 10908,
+  "vis/c64_motor_axis_cap_inner_shoulder__white_pla.obj": 16652,
+  "vis/c69_inner_part_outer_shoulder_1__dark_pla.obj": 7040,
+  "vis/c69_inner_part_outer_shoulder_1__white_pla.obj": 6800,
+  "vis/c69_inner_part_outer_shoulder__dark_pla.obj": 7040,
+  "vis/c69_inner_part_outer_shoulder__white_pla.obj": 6800,
+  "vis/d01_l_palm_left__tpu_skin.obj": 7180,
+  "vis/d01_l_palm_left__white_pla.obj": 39956,
+  "vis/d01_r_palm_right__tpu_skin.obj": 7252,
+  "vis/d01_r_palm_right__white_pla.obj": 40182,
+  "vis/d13_l_thumb_rotator_left__white_pla.obj": 6204,
+  "vis/d13_r_thumb_rotator_right__white_pla.obj": 6388,
+  "vis/d52_finger_proximal_1__tpu_skin.obj": 1024,
+  "vis/d52_finger_proximal_1__white_pla.obj": 5632,
+  "vis/d52_finger_proximal_2__tpu_skin.obj": 1024,
+  "vis/d52_finger_proximal_2__white_pla.obj": 5632,
+  "vis/d52_finger_proximal_3__tpu_skin.obj": 1024,
+  "vis/d52_finger_proximal_3__white_pla.obj": 5632,
+  "vis/d52_finger_proximal_4__tpu_skin.obj": 1024,
+  "vis/d52_finger_proximal_4__white_pla.obj": 5632,
+  "vis/d52_finger_proximal_5__tpu_skin.obj": 1024,
+  "vis/d52_finger_proximal_5__white_pla.obj": 5632,
+  "vis/d52_finger_proximal_6__tpu_skin.obj": 1024,
+  "vis/d52_finger_proximal_6__white_pla.obj": 5632,
+  "vis/d52_finger_proximal_7__tpu_skin.obj": 1024,
+  "vis/d52_finger_proximal_7__white_pla.obj": 5632,
+  "vis/d52_finger_proximal__tpu_skin.obj": 1024,
+  "vis/d52_finger_proximal__white_pla.obj": 5632,
+  "vis/d54_finger_distal_1__tpu_skin.obj": 962,
+  "vis/d54_finger_distal_1__white_pla.obj": 6110,
+  "vis/d54_finger_distal_2__tpu_skin.obj": 962,
+  "vis/d54_finger_distal_2__white_pla.obj": 6110,
+  "vis/d54_finger_distal_3__tpu_skin.obj": 962,
+  "vis/d54_finger_distal_3__white_pla.obj": 6110,
+  "vis/d54_finger_distal_4__tpu_skin.obj": 962,
+  "vis/d54_finger_distal_4__white_pla.obj": 6110,
+  "vis/d54_finger_distal_5__tpu_skin.obj": 962,
+  "vis/d54_finger_distal_5__white_pla.obj": 6110,
+  "vis/d54_finger_distal_6__tpu_skin.obj": 962,
+  "vis/d54_finger_distal_6__white_pla.obj": 6110,
+  "vis/d54_finger_distal_7__tpu_skin.obj": 962,
+  "vis/d54_finger_distal_7__white_pla.obj": 6110,
+  "vis/d54_finger_distal__tpu_skin.obj": 962,
+  "vis/d54_finger_distal__white_pla.obj": 6110,
+  "vis/d55_finger_tip_1__tpu_skin.obj": 1952,
+  "vis/d55_finger_tip_1__white_pla.obj": 3642,
+  "vis/d55_finger_tip_2__tpu_skin.obj": 1952,
+  "vis/d55_finger_tip_2__white_pla.obj": 3642,
+  "vis/d55_finger_tip_3__tpu_skin.obj": 1952,
+  "vis/d55_finger_tip_3__white_pla.obj": 3642,
+  "vis/d55_finger_tip_4__tpu_skin.obj": 1952,
+  "vis/d55_finger_tip_4__white_pla.obj": 3642,
+  "vis/d55_finger_tip_5__tpu_skin.obj": 1952,
+  "vis/d55_finger_tip_5__white_pla.obj": 3642,
+  "vis/d55_finger_tip_6__tpu_skin.obj": 1952,
+  "vis/d55_finger_tip_6__white_pla.obj": 3642,
+  "vis/d55_finger_tip_7__tpu_skin.obj": 1952,
+  "vis/d55_finger_tip_7__white_pla.obj": 3642,
+  "vis/d55_finger_tip__tpu_skin.obj": 1952,
+  "vis/d55_finger_tip__white_pla.obj": 3642,
+  "vis/d57_thumb_proximal_1__tpu_skin.obj": 930,
+  "vis/d57_thumb_proximal_1__white_pla.obj": 5420,
+  "vis/d57_thumb_proximal__tpu_skin.obj": 930,
+  "vis/d57_thumb_proximal__white_pla.obj": 5420,
+  "vis/d58_thumb_tip_1__tpu_skin.obj": 1574,
+  "vis/d58_thumb_tip_1__white_pla.obj": 3864,
+  "vis/d58_thumb_tip__tpu_skin.obj": 1574,
+  "vis/d58_thumb_tip__white_pla.obj": 3864,
+  "vis/root__dark_pla.obj": 43718,
+  "vis/root__logo_black.obj": 408,
+  "vis/root__logo_blue.obj": 178,
+  "vis/root__logo_purple.obj": 82,
+  "vis/root__logo_red.obj": 162,
+  "vis/root__white_pla.obj": 139378
+ }
+}

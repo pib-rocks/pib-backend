@@ -1,0 +1,70 @@
+{
+ "cup": {
+  "ideal": {
+   "n": 24,
+   "success": 22,
+   "mean_detail": 2.6750000000000003
+  },
+  "advanced": {
+   "n": 24,
+   "success": 21,
+   "mean_detail": 2.804166666666667
+  },
+  "edu": {
+   "n": 24,
+   "success": 7,
+   "mean_detail": 16.879166666666666
+  },
+  "pro": {
+   "n": 24,
+   "success": 18,
+   "mean_detail": 5.016666666666667
+  }
+ },
+ "pour": {
+  "advanced": {
+   "n": 6,
+   "success": 3,
+   "mean_detail": 0.6666666666666666
+  },
+  "edu": {
+   "n": 6,
+   "success": 1,
+   "mean_detail": 0.6666666666666666
+  },
+  "pro": {
+   "n": 6,
+   "success": 2,
+   "mean_detail": 0.6666666666666666
+  }
+ },
+ "sort": {
+  "advanced": {
+   "n": 6,
+   "success": 3,
+   "mean_detail": 1.5
+  },
+  "edu": {
+   "n": 6,
+   "success": 3,
+   "mean_detail": 1.8333333333333333
+  },
+  "pro": {
+   "n": 6,
+   "success": 5,
+   "mean_detail": 2.8333333333333335
+  }
+ },
+ "jenga": {
+  "edu": {
+   "n": 3,
+   "success": 0,
+   "mean_detail": 0.3333333333333333
+  },
+  "pro": {
+   "n": 3,
+   "success": 0,
+   "mean_detail": 0.3333333333333333
+  }
+ }
+}

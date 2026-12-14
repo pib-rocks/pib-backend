@@ -1,0 +1,194 @@
+{
+ "data": {
+  "calls_recorded": 4359,
+  "calls_used": 4149,
+  "layouts": 1396
+ },
+ "train_samples": 1682380,
+ "val_samples": 89243,
+ "params": 2292806,
+ "width": 1024,
+ "depth": 3,
+ "steps": 12436,
+ "batch": 2048,
+ "epochs": 15.14,
+ "minutes": 24.0,
+ "curve": [
+  {
+   "t": 8,
+   "step": 50,
+   "train": 0.24715,
+   "val": 0.24638,
+   "val_first_mae_deg": 0.992
+  },
+  {
+   "t": 68,
+   "step": 508,
+   "train": 0.07416,
+   "val": 0.08397,
+   "val_first_mae_deg": 0.595
+  },
+  {
+   "t": 128,
+   "step": 1117,
+   "train": 0.0573,
+   "val": 0.06942,
+   "val_first_mae_deg": 0.533
+  },
+  {
+   "t": 188,
+   "step": 1704,
+   "train": 0.05004,
+   "val": 0.06418,
+   "val_first_mae_deg": 0.506
+  },
+  {
+   "t": 248,
+   "step": 2279,
+   "train": 0.04689,
+   "val": 0.0591,
+   "val_first_mae_deg": 0.482
+  },
+  {
+   "t": 308,
+   "step": 2944,
+   "train": 0.0441,
+   "val": 0.05518,
+   "val_first_mae_deg": 0.46
+  },
+  {
+   "t": 368,
+   "step": 3584,
+   "train": 0.04492,
+   "val": 0.05515,
+   "val_first_mae_deg": 0.46
+  },
+  {
+   "t": 428,
+   "step": 4185,
+   "train": 0.04044,
+   "val": 0.05238,
+   "val_first_mae_deg": 0.443
+  },
+  {
+   "t": 488,
+   "step": 4766,
+   "train": 0.03973,
+   "val": 0.05186,
+   "val_first_mae_deg": 0.438
+  },
+  {
+   "t": 548,
+   "step": 5289,
+   "train": 0.03692,
+   "val": 0.05044,
+   "val_first_mae_deg": 0.431
+  },
+  {
+   "t": 608,
+   "step": 5841,
+   "train": 0.03666,
+   "val": 0.05001,
+   "val_first_mae_deg": 0.427
+  },
+  {
+   "t": 668,
+   "step": 6360,
+   "train": 0.03683,
+   "val": 0.04896,
+   "val_first_mae_deg": 0.424
+  },
+  {
+   "t": 728,
+   "step": 6861,
+   "train": 0.03699,
+   "val": 0.04855,
+   "val_first_mae_deg": 0.421
+  },
+  {
+   "t": 788,
+   "step": 7241,
+   "train": 0.03459,
+   "val": 0.04763,
+   "val_first_mae_deg": 0.416
+  },
+  {
+   "t": 848,
+   "step": 7605,
+   "train": 0.03103,
+   "val": 0.04797,
+   "val_first_mae_deg": 0.413
+  },
+  {
+   "t": 909,
+   "step": 7981,
+   "train": 0.03028,
+   "val": 0.04696,
+   "val_first_mae_deg": 0.41
+  },
+  {
+   "t": 969,
+   "step": 8351,
+   "train": 0.03059,
+   "val": 0.04629,
+   "val_first_mae_deg": 0.405
+  },
+  {
+   "t": 1029,
+   "step": 8729,
+   "train": 0.02895,
+   "val": 0.04641,
+   "val_first_mae_deg": 0.403
+  },
+  {
+   "t": 1089,
+   "step": 9107,
+   "train": 0.0304,
+   "val": 0.04577,
+   "val_first_mae_deg": 0.402
+  },
+  {
+   "t": 1149,
+   "step": 9573,
+   "train": 0.02961,
+   "val": 0.04547,
+   "val_first_mae_deg": 0.4
+  },
+  {
+   "t": 1209,
+   "step": 10181,
+   "train": 0.02851,
+   "val": 0.04536,
+   "val_first_mae_deg": 0.398
+  },
+  {
+   "t": 1269,
+   "step": 10775,
+   "train": 0.02691,
+   "val": 0.04485,
+   "val_first_mae_deg": 0.395
+  },
+  {
+   "t": 1329,
+   "step": 11377,
+   "train": 0.028,
+   "val": 0.04478,
+   "val_first_mae_deg": 0.395
+  },
+  {
+   "t": 1389,
+   "step": 11961,
+   "train": 0.02811,
+   "val": 0.04467,
+   "val_first_mae_deg": 0.394
+  },
+  {
+   "t": 1441,
+   "step": 12436,
+   "val": 0.04463,
+   "val_first_mae_deg": 0.394
+  }
+ ],
+ "input": "8 frames x [q_read 6, hand 1, cube estimate 3, age 1, valid 1, pad 2], 0.1 s apart",
+ "output": "10 x [arm target - q_read (6), hand (1)]"
+}

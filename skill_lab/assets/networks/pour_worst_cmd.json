@@ -1,0 +1,238 @@
+{
+ "skill": "pour",
+ "data": {
+  "recorded": 718,
+  "used": 699,
+  "setups": 699
+ },
+ "train_samples": 734419,
+ "val_samples": 36968,
+ "params": 2505798,
+ "width": 1024,
+ "depth": 3,
+ "steps": 16107,
+ "batch": 2048,
+ "epochs": 44.92,
+ "minutes": 30.0,
+ "curve": [
+  {
+   "t": 11,
+   "step": 50,
+   "train": 0.30418,
+   "val": 0.29569,
+   "val_first_mae_deg": 0.212
+  },
+  {
+   "t": 71,
+   "step": 637,
+   "train": 0.06916,
+   "val": 0.07914,
+   "val_first_mae_deg": 0.083
+  },
+  {
+   "t": 131,
+   "step": 1203,
+   "train": 0.06178,
+   "val": 0.06526,
+   "val_first_mae_deg": 0.071
+  },
+  {
+   "t": 191,
+   "step": 1746,
+   "train": 0.04477,
+   "val": 0.05735,
+   "val_first_mae_deg": 0.065
+  },
+  {
+   "t": 252,
+   "step": 2280,
+   "train": 0.04678,
+   "val": 0.05133,
+   "val_first_mae_deg": 0.061
+  },
+  {
+   "t": 312,
+   "step": 2726,
+   "train": 0.04005,
+   "val": 0.04848,
+   "val_first_mae_deg": 0.059
+  },
+  {
+   "t": 372,
+   "step": 3223,
+   "train": 0.04233,
+   "val": 0.04729,
+   "val_first_mae_deg": 0.059
+  },
+  {
+   "t": 432,
+   "step": 3743,
+   "train": 0.03801,
+   "val": 0.04428,
+   "val_first_mae_deg": 0.056
+  },
+  {
+   "t": 492,
+   "step": 4252,
+   "train": 0.03688,
+   "val": 0.04505,
+   "val_first_mae_deg": 0.056
+  },
+  {
+   "t": 552,
+   "step": 4768,
+   "train": 0.03229,
+   "val": 0.0404,
+   "val_first_mae_deg": 0.052
+  },
+  {
+   "t": 612,
+   "step": 5291,
+   "train": 0.02893,
+   "val": 0.0402,
+   "val_first_mae_deg": 0.051
+  },
+  {
+   "t": 672,
+   "step": 5817,
+   "train": 0.0286,
+   "val": 0.03829,
+   "val_first_mae_deg": 0.05
+  },
+  {
+   "t": 732,
+   "step": 6350,
+   "train": 0.02739,
+   "val": 0.0363,
+   "val_first_mae_deg": 0.048
+  },
+  {
+   "t": 792,
+   "step": 6880,
+   "train": 0.02691,
+   "val": 0.0365,
+   "val_first_mae_deg": 0.048
+  },
+  {
+   "t": 852,
+   "step": 7406,
+   "train": 0.02522,
+   "val": 0.03618,
+   "val_first_mae_deg": 0.047
+  },
+  {
+   "t": 913,
+   "step": 7952,
+   "train": 0.02239,
+   "val": 0.03402,
+   "val_first_mae_deg": 0.046
+  },
+  {
+   "t": 973,
+   "step": 8500,
+   "train": 0.02071,
+   "val": 0.03949,
+   "val_first_mae_deg": 0.047
+  },
+  {
+   "t": 1033,
+   "step": 9051,
+   "train": 0.0203,
+   "val": 0.03412,
+   "val_first_mae_deg": 0.045
+  },
+  {
+   "t": 1093,
+   "step": 9585,
+   "train": 0.01897,
+   "val": 0.03246,
+   "val_first_mae_deg": 0.044
+  },
+  {
+   "t": 1153,
+   "step": 10123,
+   "train": 0.01698,
+   "val": 0.03258,
+   "val_first_mae_deg": 0.044
+  },
+  {
+   "t": 1213,
+   "step": 10662,
+   "train": 0.01692,
+   "val": 0.03235,
+   "val_first_mae_deg": 0.043
+  },
+  {
+   "t": 1273,
+   "step": 11206,
+   "train": 0.01905,
+   "val": 0.0313,
+   "val_first_mae_deg": 0.043
+  },
+  {
+   "t": 1333,
+   "step": 11759,
+   "train": 0.01494,
+   "val": 0.031,
+   "val_first_mae_deg": 0.042
+  },
+  {
+   "t": 1393,
+   "step": 12306,
+   "train": 0.01564,
+   "val": 0.03203,
+   "val_first_mae_deg": 0.042
+  },
+  {
+   "t": 1453,
+   "step": 12846,
+   "train": 0.01303,
+   "val": 0.03016,
+   "val_first_mae_deg": 0.041
+  },
+  {
+   "t": 1513,
+   "step": 13416,
+   "train": 0.01257,
+   "val": 0.03207,
+   "val_first_mae_deg": 0.042
+  },
+  {
+   "t": 1573,
+   "step": 13976,
+   "train": 0.01409,
+   "val": 0.03018,
+   "val_first_mae_deg": 0.041
+  },
+  {
+   "t": 1633,
+   "step": 14546,
+   "train": 0.01062,
+   "val": 0.03019,
+   "val_first_mae_deg": 0.041
+  },
+  {
+   "t": 1693,
+   "step": 15115,
+   "train": 0.01224,
+   "val": 0.0305,
+   "val_first_mae_deg": 0.041
+  },
+  {
+   "t": 1753,
+   "step": 15674,
+   "train": 0.01116,
+   "val": 0.03055,
+   "val_first_mae_deg": 0.041
+  },
+  {
+   "t": 1801,
+   "step": 16107,
+   "val": 0.0304,
+   "val_first_mae_deg": 0.041
+  }
+ ],
+ "worst_case": true,
+ "input": "8 frames x [q_read 6, hand 1, jug estimate 3, age 1, valid 1, glass estimate 3, jug home 3, 2 hand markers x (estimate 3, age 1, valid 1), arm servo loads 6] + the previous arm command(s), 0.1 s apart",
+ "output": "10 x [arm target - q_read (6), hand (1)]"
+}

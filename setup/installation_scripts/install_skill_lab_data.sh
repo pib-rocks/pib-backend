@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Install the Skill Lab data (twin model, networks of the built-in skills, videos) into the folder the
-# skill-lab container mounts as /data/skill-lab/assets. The data is not in git: it comes as a zip.
+# Optional: install Skill Lab data from a zip into the folder the skill-lab container mounts as
+# /data/skill-lab/assets. Not needed any more: the service sets up the twin and the networks of the
+# built-in skills itself on its first start, from skill_lab/assets in this repository and pib's robot
+# model (skill_lab/twin_assets.py). A zip installed here is used as it is, instead of those.
 #
 #   PIB_SKILL_LAB_DATA_ZIP=/path/to/skill-lab-data.zip   a local zip (for example copied into the VM), or
 #   PIB_SKILL_LAB_DATA_URL=https://.../skill-lab-data.zip and optionally PIB_SKILL_LAB_DATA_SHA256
 #
-# Without either, nothing is installed and the Skill Lab tab shows "twin model missing".
+# Without either, nothing is done here.
 set -euo pipefail
 
 APP_DIR="${APP_DIR:-/home/pib/app}"
@@ -15,7 +17,7 @@ URL="${PIB_SKILL_LAB_DATA_URL:-}"
 
 mkdir -p "$DEST"
 if [[ -z "$ZIP" && -z "$URL" ]]; then
-    echo "Skill Lab data: no PIB_SKILL_LAB_DATA_ZIP or PIB_SKILL_LAB_DATA_URL given, skipping"
+    echo "Skill Lab data: nothing to install (the Skill Lab sets up its twin and networks itself on its first start)"
     exit 0
 fi
 TMP="$(mktemp -d)"

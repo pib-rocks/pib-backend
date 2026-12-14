@@ -17,3 +17,6 @@ roslibpy>=1.7
 opencv-python-headless>=4.9
 # 3D model files uploaded as objects (STL, OBJ, PLY, GLB, glTF, OFF)
 trimesh>=4.4,<6
+# the twin's display meshes, made from pib's robot model at first start (skill_lab/twin_assets.py);
+# MIT, numpy only, wheels for x86_64 and ARM64
+pyfqmr==0.5.0

@@ -31,8 +31,9 @@ files:
 paths:
   # Persistent volume (docker compose mounts /home/pib/app/data/skill-lab here).
   data_dir: /data/skill-lab
-  # Twin model (pib.xml, meshes) and the networks of the built-in skills. Not in git: installed
-  # by setup/installation_scripts/install_skill_lab_data.sh or copied by hand.
+  # Twin model (pib.xml, meshes) and the networks of the built-in skills. Made on the first start from
+  # what ships with this service and pib's robot model (see assets: below); a folder installed by
+  # setup/installation_scripts/install_skill_lab_data.sh from a zip is used as it is.
   assets_dir: /data/skill-lab/assets
   # Scratch space for the scene files the twin writes. Never inside the assets.
   workspace_dir: /tmp/skill-lab
@@ -41,6 +42,23 @@ paths:
   robot_model_url: /api/skill-lab/twin-model
 
 # The twin's own meshes for the viewer (skill_lab/twin_model.py), built once per model file.
+assets:
+  # skill_lab/assets (in the image at /app/skill_lab/assets): the twin's physics and the networks of the
+  # built-in skills, copied into paths.assets_dir on the first start (skill_lab/twin_assets.py). Nothing is
+  # overwritten: a zip installation stays, an older shipped set is moved aside with a timestamp.
+  assemble_on_start: true
+  # The display meshes are made from pib's robot model (pib-rocks/pib-3d, the one the Movement tab shows),
+  # read through pib's API (robot.pib_api_url + robot_model_path). robot_model_dir reads a folder instead.
+  robot_model_path: /robot-model
+  robot_model_dir: ""
+  robot_model_timeout_s: 30
+  display_retry_s: 60          # setup installs pib's robot model after the containers start
+  display_give_up_s: 7200
+  display_recheck_s: 3600      # a new robot model (pib-backend bumped its pin) is picked up within this
+  # A new robot model is used only if every part lines up with the twin's collision shape of that part
+  # (v0.11.6: all within 0.92 mm); otherwise the display made before stays and the status says why.
+  display_max_offset_mm: 5
+
 viewer_model:
   dir: viewer-model
   geom_groups: [1, 2]           # MuJoCo groups: 1 electronics (camera, display), 2 visual
