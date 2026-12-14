@@ -39,6 +39,18 @@ def create_pose_from_joints():
     return jsonify(pose), 201
 
 
+@bp.route("/<string:pose_id>/joints", methods=["PATCH"])
+def update_pose_from_joints(pose_id: str):
+    """Replace a stored pose from its 26 current joint positions in radians."""
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or "joints" not in body:
+        raise joint_api_service.JointRequestError(
+            "the request body must be an object with 'joints'"
+        )
+    pose = joint_api_service.update_pose_from_joints(pose_id, body["joints"])
+    return jsonify(pose), 200
+
+
 @bp.route("", methods=["GET"])
 def get_all_poses():
     poses = pose_service.get_all_poses()
