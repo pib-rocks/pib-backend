@@ -2,7 +2,7 @@ import logging
 from typing import Any, Dict, List, Tuple
 
 from app.app import db
-from default_pose_constants import STARTUP_POSE_NAME
+from default_pose_constants import CALIBRATION_POSE_NAME, STARTUP_POSE_NAME
 from model.pose_model import Pose
 from model.motor_position_model import MotorPosition
 from model.motor_model import Motor
@@ -127,28 +127,37 @@ def delete_pose(pose_id: str) -> None:
 
 
 def delete_all_poses_for_install() -> Dict[str, Any]:
-    """Delete every pose as part of installing a robot model.
+    """Delete the user-recorded poses as part of installing a robot model.
 
-    A pose records joint positions in the geometry of the model it was recorded against.
-    Replacing that model makes every stored pose meaningless, so an install clears them
-    instead of serving positions the new robot cannot reach.
+    A user pose records joint positions in the geometry of the model it was recorded
+    against. Replacing that model makes such a pose meaningless, so an install clears
+    it instead of serving positions the new robot cannot reach.
 
-    This is the one caller that is allowed to delete a pose a program still references:
-    the refusal in ``delete_pose`` protects a re-record from leaving a program pointing at
-    a pose that no longer exists, but an install is expected to remove that pose. The
-    programs are therefore reported, not refused - the startup pose a program asks for is
-    absent afterwards, which the program run handles. Each deletion is logged with the
-    programs that referenced the pose.
+    The system poses ``Calibration`` and ``Startup/Resting`` are never deleted: they
+    are the robot's own reference poses (protected by ``deletable=False``) and a
+    model install must not leave the robot without them. On a fresh database there
+    are no poses at all and this function is a no-op.
 
-    Does not commit: the installer owns the transaction and has to roll the deletion back
-    together with the file swap.
+    This is the one caller that is allowed to delete a user pose a program still
+    references: the refusal in ``delete_pose`` protects a re-record from leaving a
+    program pointing at a pose that no longer exists, but an install is expected to
+    remove that pose. The programs are therefore reported, not refused. Each deletion
+    is logged with the programs that referenced the pose.
+
+    Does not commit: the installer owns the transaction and has to roll the deletion
+    back together with the file swap.
     """
     from model.program_model import Program
 
+    protected_names = {CALIBRATION_POSE_NAME, STARTUP_POSE_NAME}
     poses = Pose.query.order_by(Pose.name).all()
     programs = [program for program in Program.query.all() if program.code_visual]
     deleted: List[Dict[str, Any]] = []
+    preserved: List[str] = []
     for pose in poses:
+        if not pose.deletable or pose.name in protected_names:
+            preserved.append(pose.name)
+            continue
         referencing = sorted(
             program.name
             for program in programs
@@ -168,11 +177,14 @@ def delete_all_poses_for_install() -> Dict[str, Any]:
 
     db.session.flush()
     logger.info(
-        "install: deleted %d pose(s); %d of them were referenced by a program",
+        "install: deleted %d pose(s); %d of them were referenced by a program; "
+        "preserved %d system pose(s): %s",
         len(deleted),
         sum(1 for entry in deleted if entry["programs"]),
+        len(preserved),
+        ", ".join(preserved) or "-",
     )
-    return {"deleted": len(deleted), "poses": deleted}
+    return {"deleted": len(deleted), "preserved": preserved, "poses": deleted}
 
 
 def _create_motor_position(
