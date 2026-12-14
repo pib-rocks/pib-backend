@@ -542,6 +542,163 @@ function remote_ref_exists() {
   git ls-remote --exit-code --heads --tags "$remote" "$ref" >/dev/null 2>&1
 }
 
+# ---- installed revision facts ---------------------------------------------------------------
+# GET /api/version and GET /api/system/update/available read <repository>.revision.json from
+# the update directory (pib_api/flask/service/revision_service.py). Only the host update
+# runner wrote them, and only at the end of an update - so a fresh installation reported
+# gitSha, buildTime and channel as "unknown" for both repositories, and the availability
+# check then read the device as having different installed commits although the image
+# version matched. clone_repositories records what it just checked out, in the schema
+# setup/update_runner.sh (write_revision) and revision_service.parse_revision use:
+#   {"gitSha": "<HEAD SHA>", "buildTime": "<ISO-8601 UTC>", "channel": "release|develop"}
+# UPDATE_DIR / PIB_UPDATE_DIR let the unit tests use a scratch directory.
+
+# revision_channel_for_ref REF: the channel rule of revision_service._channel_from_git_checkout
+# and update_runner.sh. `main` and a stable release tag are "release", `develop` and `PR-*` are
+# "develop", anything else stays "unknown" rather than being guessed.
+function revision_channel_for_ref() {
+  local ref="$1"
+  case "$ref" in
+    main)
+      echo "release"
+      ;;
+    develop | PR-*)
+      echo "develop"
+      ;;
+    v*)
+      if [[ "$ref" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+        echo "release"
+      else
+        echo "unknown"
+      fi
+      ;;
+    *)
+      echo "unknown"
+      ;;
+  esac
+}
+
+# revision_ref_for_checkout REPO_DIR REQUESTED_REF: the branch HEAD stands on, or the exact tag
+# on a detached HEAD (`git clone -b v1.2.3` checks the tag out detached). These are the same two
+# commands revision_service._channel_from_git_checkout runs. REQUESTED_REF is the fallback when
+# git answers neither, e.g. in a unit test whose checkout has no HEAD.
+function revision_ref_for_checkout() {
+  local repo_dir="$1"
+  local requested_ref="$2"
+  local ref tag
+
+  ref="$(git -C "$repo_dir" rev-parse --abbrev-ref HEAD 2>/dev/null)" || ref=""
+  if [ -z "$ref" ] || [ "$ref" = "HEAD" ]; then
+    tag="$(git -C "$repo_dir" describe --tags --exact-match 2>/dev/null)" || tag=""
+    if [ -n "$tag" ]; then
+      ref="$tag"
+    else
+      ref="$requested_ref"
+    fi
+  fi
+  echo "$ref"
+}
+
+# revision_build_time REPO_DIR: the commit timestamp in UTC, in the shape the runner's
+# datetime.now(timezone.utc).isoformat() produces. A commit carries its author's offset, so
+# %cI alone is not UTC; TZ=UTC with an explicit +00:00 is. Falls back to now.
+function revision_build_time() {
+  local repo_dir="$1"
+  local commit_time
+
+  commit_time="$(TZ=UTC git -C "$repo_dir" show -s --format=%cd \
+    --date=format-local:%Y-%m-%dT%H:%M:%S+00:00 HEAD 2>/dev/null)" || commit_time=""
+  if [ -n "$commit_time" ]; then
+    echo "$commit_time"
+  else
+    date -u +%Y-%m-%dT%H:%M:%S+00:00
+  fi
+}
+
+# write_installed_revision_file REPOSITORY REPO_DIR BRANCH_OR_REF UPDATE_DIR
+# Atomically replaces <UPDATE_DIR>/<REPOSITORY>.revision.json. A REPO_DIR that is not a git
+# checkout logs a warning and succeeds: the file is diagnostics, and a stubbed or partial
+# checkout must not turn into a failed install step.
+function write_installed_revision_file() {
+  local repository="$1"
+  local repo_dir="$2"
+  local branch_or_ref="$3"
+  local update_dir="$4"
+  local git_sha build_time channel target temporary
+
+  require_nonempty repository repo_dir update_dir || return 1
+
+  if [ ! -d "$repo_dir" ]; then
+    print WARN "no checkout at ${repo_dir}; ${repository}.revision.json was not written"
+    return 0
+  fi
+
+  if ! git_sha="$(git -C "$repo_dir" rev-parse HEAD 2>/dev/null)" || [ -z "$git_sha" ]; then
+    print WARN "could not read HEAD in ${repo_dir}; ${repository}.revision.json was not written"
+    return 0
+  fi
+
+  build_time="$(revision_build_time "$repo_dir")"
+  channel="$(revision_channel_for_ref "$(revision_ref_for_checkout "$repo_dir" "$branch_or_ref")")"
+
+  mkdir -p "$update_dir" || return 1
+  target="${update_dir}/${repository}.revision.json"
+  temporary="$(mktemp "${target}.XXXXXX")" || return 1
+  if ! printf '{"gitSha": "%s", "buildTime": "%s", "channel": "%s"}\n' \
+    "$git_sha" "$build_time" "$channel" > "$temporary"; then
+    rm -f "$temporary"
+    return 1
+  fi
+  # mkstemp-style 0600 would hide the file from the pib group; the update directory is setgid
+  # 2770 and every other artefact in it is group readable.
+  chmod 0664 "$temporary" 2>/dev/null || true
+  if ! mv -f "$temporary" "$target"; then
+    rm -f "$temporary"
+    return 1
+  fi
+  print INFO "Recorded ${repository} ${channel} revision ${git_sha} in ${target}"
+}
+
+# record_installed_revisions: write the revision facts of both checkouts. UPDATE_DIR (or
+# PIB_UPDATE_DIR, which installation_scripts/docker_install.sh honours) overrides the
+# directory; it defaults to ${APP_DIR}/.update, where every other update artefact lives.
+function record_installed_revisions() {
+  local update_dir="${UPDATE_DIR:-${PIB_UPDATE_DIR:-${APP_DIR}/.update}}"
+  local repository repo_dir branch recorded=() failed=0
+
+  for repository in pib-backend cerebra; do
+    case "$repository" in
+      pib-backend)
+        repo_dir="${BACKEND_DIR:-}"
+        branch="${BRANCH_BACKEND:-}"
+        ;;
+      cerebra)
+        repo_dir="${FRONTEND_DIR:-}"
+        branch="${BRANCH_FRONTEND:-}"
+        ;;
+    esac
+    if [ -z "$repo_dir" ]; then
+      print WARN "${repository} checkout directory is not set; no revision was recorded"
+      failed=1
+      continue
+    fi
+    if write_installed_revision_file "$repository" "$repo_dir" "$branch" "$update_dir"; then
+      recorded+=("${update_dir}/${repository}.revision.json")
+    else
+      failed=1
+    fi
+  done
+
+  # The flask containers run as root and the host runner as user pib; handing the directory
+  # and the files to pib keeps the runner the owner of what it later rewrites.
+  if [ "${#recorded[@]}" -gt 0 ] && id -u pib >/dev/null 2>&1; then
+    chown pib:pib "$update_dir" "${recorded[@]}" 2>/dev/null ||
+      sudo -n chown pib:pib "$update_dir" "${recorded[@]}" 2>/dev/null ||
+      print WARN "could not hand ${update_dir} and its revision files to pib:pib"
+  fi
+  return "$failed"
+}
+
 # function to clone pib repositories to APP_DIR (~/app) directory
 function clone_repositories() {
   # Validate branches
@@ -593,6 +750,10 @@ function clone_repositories() {
     print ERROR "vendored pib-blockly is missing required files at ${blockly_blocks}"
     return 1
   fi
+
+  # Without this a fresh installation reports every revision as "unknown" until the
+  # first update runs. Not fatal: the checkout is usable without the revision facts.
+  record_installed_revisions || print WARN "could not record the installed revisions"
 
   print SUCCESS "Completed cloning repositories to $APP_DIR"
 }
