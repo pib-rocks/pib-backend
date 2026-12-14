@@ -30,8 +30,8 @@ LOG_PREFIX="${LOG_PREFIX:-robot-model}"
 
 # The pin lives next to pib_sdk_version.txt so a model release is one file to bump.
 PIN_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/robot_model_version.txt"
-DEFAULT_TAG="v0.11.6"
-DEFAULT_SHA256="7954575a4bca8942a074abfebd9744e0ead5e6e20bf99a310e82b50c680cc251"
+DEFAULT_TAG="v0.14.0"
+DEFAULT_SHA256="62dd66edae5f94a7ddd66bdf452487c47d6bde500f655fa66a9de6fd31bf5039"
 if [ -f "$PIN_FILE" ]; then
     DEFAULT_TAG="$(sed -n '1p' "$PIN_FILE" | tr -d '[:space:]')"
     DEFAULT_SHA256="$(sed -n '2p' "$PIN_FILE" | tr -d '[:space:]')"
