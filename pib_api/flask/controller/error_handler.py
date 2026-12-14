@@ -102,6 +102,17 @@ def handle_invalid_request_error(error):
     return jsonify({"error": str(error)}), 400
 
 
+def handle_joint_api_error(error):
+    """A joint request or the joint data behind it could not be answered.
+
+    The message is the answer on purpose: it names the joint, the row or the value
+    that stopped the request, which a generic message would hide. A refused request
+    answers 400, incomplete joint data 500 - the two need to be told apart.
+    """
+    app.logger.warning(error)
+    return jsonify({"error": str(error)}), error.status_code
+
+
 def handle_unknown_error(error):
     app.logger.error(traceback.format_exc())
     app.logger.error(error)
