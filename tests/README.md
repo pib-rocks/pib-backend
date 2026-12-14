@@ -106,6 +106,23 @@ npm test
 
 Requires the `pib-blockly` submodule at `pib_blockly/pib_blockly_server/src/pib-blockly`.
 
+## Unit suite in the shipped test image
+
+On a robot host (no host pytest dependencies required):
+
+```bash
+docker compose -f docker-compose.test.yml run --rm unit
+```
+
+The same image is built in CI (`unit-container` job):
+
+```bash
+docker build -f tests/Dockerfile -t pib-backend-tests:ci .
+docker run --rm pib-backend-tests:ci
+```
+
+The image contains the exact CI unit dependency set and downloads the pinned OAK model asset; the run uses a throwaway SQLite database and never mounts `/home/pib/app/data`.
+
 ## CI note
 
 GitHub Actions runs the device-free unit suite (`tests/run_unit_suite.sh`) and Blockly Jest on pull requests and pushes to `develop` or `main`. The Black workflow is triggered by pushes. These workflows do not replace the Docker, Robot Framework, frontend, or live robot suites described above. See `.github/workflows/tests.yml`, `.github/workflows/black.yml`, and the workspace skill `.agents/skills/pib-testing-workflow/SKILL.md` for current PR verification guidance.
