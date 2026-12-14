@@ -40,8 +40,10 @@ def test_agent_reads_the_soul_the_api_wrote(tmp_path, monkeypatch):
         soul_text="Du bist pib.", personality_name="pib"
     )
     assert content == written_soul
-    assert content.startswith("Du bist der humanoide Roboter pib.")
+    # PR-2424: the stored identity reaches the agent unchanged.
+    assert content == "Du bist pib.\n"
     assert content.rstrip("\n").endswith("Du bist pib.")
+    assert "Du bist der humanoide Roboter pib." not in content
 
 
 def test_default_profiles_dir_matches_the_documented_bind_mount(monkeypatch):

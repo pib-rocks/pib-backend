@@ -199,7 +199,7 @@ def test_build_default_soul_text_defaults_blank_name_to_pib():
     assert text.startswith("Du bist der humanoide Roboter pib.")
 
 
-def test_ensure_profile_writes_templated_soul_with_name_and_no_mcp_docs(
+def test_ensure_profile_writes_the_supplied_soul_without_mcp_docs(
     tmp_path, monkeypatch
 ):
     monkeypatch.setenv("PIB_HERMES_PROFILES_DIR", str(tmp_path / "profiles"))
@@ -216,14 +216,16 @@ def test_ensure_profile_writes_templated_soul_with_name_and_no_mcp_docs(
     run.assert_not_called()
     with open(os.path.join(pdir, "SOUL.md"), encoding="utf-8") as fh:
         content = fh.read()
-    assert content.startswith("Du bist der humanoide Roboter Eva.")
+    # PR-2424: the supplied text is the identity; no fixed robot line is added.
+    assert content == "Sei neugierig.\n"
+    assert content.startswith("Sei neugierig.")
     assert "Sei neugierig." in content
+    assert "Du bist der humanoide Roboter Eva." not in content
     # The provisioned SOUL no longer documents the tools; the agent reads them
     # from the MCP server.
     assert "MCP-Werkzeuge" not in content
     for tool in EXPECTED_MCP_TOOLS:
         assert tool not in content
-    assert content == build_default_soul_text("Eva", "Sei neugierig.")
 
 
 def test_ensure_profile_defaults_personality_name_to_pib(tmp_path, monkeypatch):
@@ -234,8 +236,40 @@ def test_ensure_profile_defaults_personality_name_to_pib(tmp_path, monkeypatch):
     pdir = ensure_profile("p-9", soul_text="Hallo.")
     with open(os.path.join(pdir, "SOUL.md"), encoding="utf-8") as fh:
         content = fh.read()
-    assert content.startswith("Du bist der humanoide Roboter pib.")
+    # A custom identity keeps its own words; only a blank soul names the robot.
+    assert content == "Hallo.\n"
     assert "Hallo." in content
+    assert "Du bist der humanoide Roboter pib." not in content
+
+
+def test_ensure_profile_keeps_a_composed_soul_verbatim(tmp_path, monkeypatch):
+    """A soul that already names its own robot must not be prefixed again."""
+    monkeypatch.setenv("PIB_HERMES_PROFILES_DIR", str(tmp_path / "profiles"))
+    monkeypatch.setenv("PIB_HERMES_PROFILE_FACTORY", "filesystem")
+    monkeypatch.setenv("PIB_HERMES_BIN", str(tmp_path / "not-installed" / "hermes"))
+    soul = "Du bist Zaphod, ein humanoider Roboter mit zwei Köpfen."
+
+    pdir = ensure_profile("p-9", soul_text=soul, personality_name="jb3")
+
+    with open(os.path.join(pdir, "SOUL.md"), encoding="utf-8") as fh:
+        content = fh.read()
+    assert content == soul + "\n"
+    assert "Du bist der humanoide Roboter jb3." not in content
+
+
+def test_ensure_profile_blank_soul_text_still_gets_the_default_identity(
+    tmp_path, monkeypatch
+):
+    """An empty soul_text seeds the templated robot identity (PR-2424)."""
+    monkeypatch.setenv("PIB_HERMES_PROFILES_DIR", str(tmp_path / "profiles"))
+    monkeypatch.setenv("PIB_HERMES_PROFILE_FACTORY", "filesystem")
+    monkeypatch.setenv("PIB_HERMES_BIN", str(tmp_path / "not-installed" / "hermes"))
+
+    pdir = ensure_profile("p-9", soul_text="", personality_name="Eva")
+    with open(os.path.join(pdir, "SOUL.md"), encoding="utf-8") as fh:
+        content = fh.read()
+    assert content == build_default_soul_text("Eva")
+    assert content == "Du bist der humanoide Roboter Eva.\n"
 
 
 def test_run_turn_returns_stdout(installed_hermes_bin, monkeypatch):
