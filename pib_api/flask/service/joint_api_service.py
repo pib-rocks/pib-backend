@@ -641,6 +641,22 @@ def _validated_values(values: Any, joints: list[JointRange]) -> dict[str, float]
     return resolved
 
 
+def _pose_motor_positions_from_joints(
+    joints: list[JointRange], resolved: Mapping[str, float]
+) -> list[dict[str, Any]]:
+    return [
+        {
+            "motor_name": joint.motor_name,
+            "position": _radians_to_centidegrees(
+                joint_to_motor_rad(
+                    resolved[joint.key], joint.definition, joint.calibration
+                )
+            ),
+        }
+        for joint in joints
+    ]
+
+
 def create_pose_from_joints(name: Any, values: Any) -> dict[str, Any]:
     """``POST /pose/joints``: store a pose given its 26 joint positions in radians.
 
@@ -658,18 +674,24 @@ def create_pose_from_joints(name: Any, values: Any) -> dict[str, Any]:
 
     joints = list_joints()
     resolved = _validated_values(values, joints)
-
-    motor_positions = [
-        {
-            "motor_name": joint.motor_name,
-            "position": _radians_to_centidegrees(
-                joint_to_motor_rad(
-                    resolved[joint.key], joint.definition, joint.calibration
-                )
-            ),
-        }
-        for joint in joints
-    ]
+    motor_positions = _pose_motor_positions_from_joints(joints, resolved)
 
     pose = pose_service.create_pose({"name": name, "motor_positions": motor_positions})
     return _joint_view(pose, joints)
+
+
+def update_pose_from_joints(pose_id: str, values: Any) -> dict[str, Any]:
+    """``PATCH /pose/<pose_id>/joints``: overwrite a pose from joint radians.
+
+    The pose keeps its name, id and deletable flag; only its motor positions are
+    replaced. The same validation as a new joint-space pose runs before any row is
+    written, and the existing pose permission rule stays in ``pose_service``.
+    """
+    pose = _pose(pose_id)
+    joints = list_joints()
+    resolved = _validated_values(values, joints)
+    motor_positions = _pose_motor_positions_from_joints(joints, resolved)
+    updated = pose_service.update_motor_positions_of_pose(
+        pose_id, {"motor_positions": motor_positions}
+    )
+    return _joint_view(updated, joints)

@@ -509,6 +509,64 @@ def test_a_pose_body_that_is_not_an_object_is_refused(app):
     assert response.status_code == 400
 
 
+def test_a_joint_pose_is_replaced_from_joints(app):
+    initial = _joint_values()
+    initial["shoulder_vertical_left"] = 1.0
+    initial["elbow_left"] = 0.5
+    initial["turn_head_motor"] = -0.75
+    replacement = dict(initial)
+    replacement["shoulder_vertical_left"] = 1.2
+    replacement["elbow_left"] = 0.9
+    replacement["turn_head_motor"] = 0.4
+
+    with app.test_client() as client:
+        created = client.post(
+            "/pose/joints", json={"name": "Joint Pose To Update", "joints": initial}
+        )
+        pose_id = created.get_json()["poseId"]
+        before = {joint["key"]: joint["rad"] for joint in created.get_json()["joints"]}
+
+        updated = client.patch(f"/pose/{pose_id}/joints", json={"joints": replacement})
+        assert updated.status_code == 200, updated.get_data(as_text=True)
+        body = updated.get_json()
+        read_back = client.get(f"/pose/{pose_id}/joints")
+
+    assert body["poseId"] == pose_id
+    assert body["name"] == "Joint Pose To Update"
+    stored = {joint["key"]: joint["rad"] for joint in read_back.get_json()["joints"]}
+    for key, value in replacement.items():
+        assert stored[key] == pytest.approx(value, abs=2e-4), key
+    assert stored["shoulder_vertical_left"] != pytest.approx(
+        before["shoulder_vertical_left"], abs=2e-4
+    )
+
+
+def test_a_joint_pose_update_refuses_a_protected_calibration_pose(app):
+    values = _joint_values()
+    with app.app_context():
+        calibration = Pose.query.filter_by(name="Calibration").one()
+        pose_id = calibration.pose_id
+
+    with app.test_client() as client:
+        response = client.patch(f"/pose/{pose_id}/joints", json={"joints": values})
+
+    assert response.status_code == 409
+
+
+def test_a_joint_pose_update_needs_every_joint(app):
+    values = _joint_values()
+    with app.test_client() as client:
+        pose_id = client.post(
+            "/pose/joints", json={"name": "Partial Update Pose", "joints": values}
+        ).get_json()["poseId"]
+        partial = dict(values)
+        partial.pop("wrist_right")
+        response = client.patch(f"/pose/{pose_id}/joints", json={"joints": partial})
+
+    assert response.status_code == 400
+    assert "wrist_right" in response.get_json()["error"]
+
+
 def test_the_joint_pose_route_leaves_the_motor_route_alone(app):
     """The motor route keeps serving centidegrees for the same stored pose."""
     values = _joint_values()
