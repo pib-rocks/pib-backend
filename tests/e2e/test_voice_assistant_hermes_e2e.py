@@ -304,7 +304,12 @@ def _turn_off_voice_assistant(chat_id: str) -> None:
                         "id": request_id,
                         "service": "/set_voice_assistant_state",
                         "type": "datatypes/srv/SetVoiceAssistantState",
-                        "args": {"state": {"chat_id": chat_id, "turned_on": False}},
+                        "args": {
+                            "voice_assistant_state": {
+                                "chat_id": chat_id,
+                                "turned_on": False,
+                            }
+                        },
                     }
                 )
             )
@@ -345,7 +350,9 @@ def _send_chat_message(chat_id: str, content: str) -> None:
                     "id": turn_on_id,
                     "service": "/set_voice_assistant_state",
                     "type": "datatypes/srv/SetVoiceAssistantState",
-                    "args": {"state": {"chat_id": chat_id, "turned_on": True}},
+                    "args": {
+                        "voice_assistant_state": {"chat_id": chat_id, "turned_on": True}
+                    },
                 }
             )
         )
