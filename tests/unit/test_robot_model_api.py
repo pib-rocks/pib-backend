@@ -18,6 +18,25 @@ from service import robot_model_service as rms
 REPO_ROOT = Path(__file__).resolve().parents[2]
 INSTALLER = REPO_ROOT / "tools" / "install_robot_model.py"
 
+IMMUTABLE = "public, max-age=31536000, immutable"
+NO_CACHE = "no-cache"
+
+#: Every asset route that a viewer fetches with a cache token.
+ASSET_PATHS = (
+    "/robot-model/meshes/root.glb",
+    "/robot-model/model.json",
+    "/robot-model/manifest.json",
+)
+
+
+def _set_version_fields(root: Path, **fields) -> None:
+    """Add fields to the installed version.json, as a newer release would ship them."""
+    version_path = root / "version.json"
+    document = json.loads(version_path.read_text(encoding="utf-8"))
+    document.update(fields)
+    version_path.write_text(json.dumps(document), encoding="utf-8")
+    rms.clear_manifest_cache()
+
 
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -150,6 +169,107 @@ def test_etag_returns_304(app, robot_model_dir):
     assert first.status_code == 200
     assert second.status_code == 304
     assert second.headers.get("ETag") == etag
+
+
+@pytest.mark.parametrize("path", ASSET_PATHS)
+def test_model_build_query_is_immutable_from_version_json(
+    app, robot_model_dir, path: str
+):
+    """@pib/robot-view appends ?v=<model build>, which version.json records."""
+    _set_version_fields(robot_model_dir, modelBuild="1df3db61c0d3")
+
+    with app.test_client() as client:
+        response = client.get(f"{path}?v=1df3db61c0d3")
+
+    assert response.status_code == 200
+    assert response.headers.get("Cache-Control") == IMMUTABLE
+
+
+@pytest.mark.parametrize("path", ASSET_PATHS)
+def test_model_build_query_falls_back_to_the_model(app, robot_model_dir, path: str):
+    """An older bundle names the build in model.json only (no modelBuild yet)."""
+    version = json.loads((robot_model_dir / "version.json").read_text(encoding="utf-8"))
+    assert "modelBuild" not in version
+
+    with app.test_client() as client:
+        response = client.get(f"{path}?v=abc123build")
+
+    assert response.status_code == 200
+    assert response.headers.get("Cache-Control") == IMMUTABLE
+
+
+@pytest.mark.parametrize("path", ASSET_PATHS)
+def test_version_query_is_still_immutable(app, robot_model_dir, path: str):
+    with app.test_client() as client:
+        response = client.get(f"{path}?v=v0.1.1-test")
+
+    assert response.status_code == 200
+    assert response.headers.get("Cache-Control") == IMMUTABLE
+
+
+@pytest.mark.parametrize("path", ASSET_PATHS)
+@pytest.mark.parametrize(
+    "query",
+    ["", "?v=", "?v=wrong", "?v=abc123build-x"],
+)
+def test_any_other_or_missing_token_is_not_immutable(
+    app, robot_model_dir, path: str, query: str
+):
+    _set_version_fields(robot_model_dir, modelBuild="1df3db61c0d3")
+
+    with app.test_client() as client:
+        response = client.get(f"{path}{query}")
+
+    assert response.status_code == 200
+    assert response.headers.get("Cache-Control") == NO_CACHE
+
+
+@pytest.mark.parametrize("path", ASSET_PATHS)
+@pytest.mark.parametrize(
+    ("token", "cache_control"),
+    [
+        ("1df3db61c0d3", IMMUTABLE),
+        ("v0.1.1-test", IMMUTABLE),
+        ("wrong", NO_CACHE),
+        ("", NO_CACHE),
+    ],
+)
+def test_a_304_carries_the_same_cache_control(
+    app, robot_model_dir, path: str, token: str, cache_control: str
+):
+    """A revalidation hit must not lose (or gain) the caching the 200 would have."""
+    _set_version_fields(robot_model_dir, modelBuild="1df3db61c0d3")
+
+    with app.test_client() as client:
+        first = client.get(f"{path}?v={token}")
+        etag = first.headers.get("ETag")
+        assert etag
+        second = client.get(f"{path}?v={token}", headers={"If-None-Match": etag})
+
+    assert first.status_code == 200
+    assert first.headers.get("Cache-Control") == cache_control
+    assert second.status_code == 304
+    assert second.headers.get("Cache-Control") == cache_control
+
+
+def test_installed_model_build_prefers_version_json(robot_model_dir):
+    _set_version_fields(robot_model_dir, modelBuild="from-version")
+
+    assert rms.installed_model_build() == "from-version"
+
+
+@pytest.mark.parametrize("model_build", ["", "   ", None, 42, ["x"]])
+def test_installed_model_build_falls_back_past_a_useless_value(
+    robot_model_dir, model_build
+):
+    """An empty or non-string modelBuild is no token, so model.json answers."""
+    _set_version_fields(robot_model_dir, modelBuild=model_build)
+
+    assert rms.installed_model_build() == "abc123build"
+
+
+def test_installed_model_build_is_none_without_a_bundle(empty_robot_model_dir):
+    assert rms.installed_model_build() is None
 
 
 @pytest.mark.parametrize(
