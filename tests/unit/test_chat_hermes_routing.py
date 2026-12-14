@@ -213,10 +213,37 @@ def test_preflight_runs_a_bounded_liveness_probe(
 
     argv, kwargs = run.call_args[0][0], run.call_args[1]
     assert argv == [str(installed_hermes_bin), "--version"]
-    assert 0 < kwargs["timeout"] <= 10
+    assert 0 < kwargs["timeout"] <= chat_module.HERMES_PROBE_TIMEOUT_SECONDS
     logger.error.assert_not_called()
     # The version banner belongs in the healthy log line, as the proof of life.
     assert "Hermes Agent v0.18.2" in logger.info.call_args[0][0]
+
+
+def test_probe_timeout_tolerates_cold_start_io_contention(chat_module):
+    """The probe must outlast a cold ``hermes --version`` on a booting robot.
+
+    PR-2396: 5s expired during boot I/O contention and logged a false
+    "[ERROR] Smart personalities will fall back to a canned reply" while
+    hermes-daemon was perfectly reachable. A warm probe takes ~0.57s.
+    """
+    assert chat_module.HERMES_PROBE_TIMEOUT_SECONDS >= 15
+    assert chat_module.HERMES_PROBE_TIMEOUT_SECONDS < 60
+
+
+def test_probe_timeout_is_what_the_preflight_passes_to_the_probe(
+    chat_module, chat_node, installed_hermes_bin
+):
+    logger = MagicMock()
+    chat_node.get_logger = MagicMock(return_value=logger)
+
+    with patch(
+        "public_api_client.hermes_agent_client.probe_binary",
+        return_value=(True, "Hermes Agent v0.18.2"),
+    ) as probe:
+        assert chat_node._preflight_hermes_binary() is True
+
+    assert probe.call_args[1]["timeout"] == chat_module.HERMES_PROBE_TIMEOUT_SECONDS
+    logger.error.assert_not_called()
 
 
 def test_preflight_fails_and_reports_stderr_when_the_probe_exits_nonzero(

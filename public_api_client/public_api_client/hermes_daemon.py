@@ -2182,20 +2182,67 @@ def _fetch_personalities_from_api() -> list[dict]:
     return items if isinstance(items, list) else []
 
 
+# Siblings of flask-app start 15-20s before it finishes Alembic + Gunicorn, so a
+# single refused connection at daemon start must not disable pre-warming for the
+# life of the process (PR-2396). Retrying is bounded: ~24s of backoff.
+PREWARM_RESOLVE_ATTEMPTS = 12
+PREWARM_RESOLVE_RETRY_DELAY_SECONDS = 2.0
+
+# Errors that mean "flask-app is not up yet", as opposed to an answer that says
+# there is nothing to warm: ConnectionRefusedError is an OSError.
+_TRANSIENT_FETCH_ERRORS = (URLError, OSError, TimeoutError)
+
+
 def resolve_prewarm_personality_id(
     *,
     fetch_personalities: Optional[Callable[[], list[dict]]] = None,
+    attempts: int = PREWARM_RESOLVE_ATTEMPTS,
+    retry_delay: float = PREWARM_RESOLVE_RETRY_DELAY_SECONDS,
+    sleep_fn: Callable[[float], None] = time.sleep,
 ) -> Optional[str]:
-    """Personality whose agent is constructed at daemon start."""
+    """Personality whose agent is constructed at daemon start.
+
+    The flask API is a sibling container that may still be migrating, so a
+    transient connection failure is retried up to ``attempts`` times with
+    ``retry_delay`` between tries. An empty list is an answer, not a failure, and
+    is never retried.
+    """
     explicit = os.environ.get(PREWARM_PERSONALITY_ENV, "").strip()
     if explicit:
         return explicit
     loader = fetch_personalities or _fetch_personalities_from_api
-    try:
-        personalities = loader()
-    except (URLError, OSError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
-        logging.info("hermes pre-warm: could not list personalities (%s)", exc)
-        return None
+    total_attempts = max(1, attempts)
+    personalities: list[dict] = []
+    for attempt in range(1, total_attempts + 1):
+        try:
+            personalities = loader()
+        except _TRANSIENT_FETCH_ERRORS as exc:
+            if attempt >= total_attempts:
+                logging.info(
+                    "hermes pre-warm: could not list personalities after "
+                    "%s attempt(s) (%s)",
+                    attempt,
+                    exc,
+                )
+                return None
+            logging.info(
+                "hermes pre-warm: personalities unavailable on attempt "
+                "%s/%s (%s); retrying in %ss",
+                attempt,
+                total_attempts,
+                exc,
+                retry_delay,
+            )
+            if retry_delay > 0:
+                sleep_fn(retry_delay)
+            continue
+        except (ValueError, json.JSONDecodeError) as exc:
+            # A malformed answer is not a startup race; retrying cannot fix it.
+            logging.info("hermes pre-warm: could not list personalities (%s)", exc)
+            return None
+        if attempt > 1:
+            logging.info("hermes pre-warm: personalities listed on attempt %s", attempt)
+        break
     for row in personalities:
         if not isinstance(row, dict):
             continue
@@ -2413,14 +2460,24 @@ def serve_forever(
     port: Optional[int] = None,
     turn_runner: Optional[TurnRunner] = None,
 ) -> None:
-    """Block serving HTTP until interrupted."""
+    """Block serving HTTP until interrupted.
+
+    The pre-warm runs in a background daemon thread so the socket is served
+    immediately: resolving the default personality retries while flask-app is
+    still migrating, and binding the port must not wait for those retries
+    (PR-2396). Same shape as ``start_daemon``.
+    """
     server = create_server(host=host, port=port, turn_runner=turn_runner)
     logging.info(
         "hermes daemon listening on http://%s:%s",
         server.server_address[0],
         server.server_address[1],
     )
-    prewarm_default_agent_at_start()
+    threading.Thread(
+        target=prewarm_default_agent_at_start,
+        name="hermes-prewarm",
+        daemon=True,
+    ).start()
     try:
         server.serve_forever()
     finally:
