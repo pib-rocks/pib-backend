@@ -40,17 +40,22 @@ def _serial_from_by_id_name(entry_name: str) -> str:
     return name.rsplit("_", 1)[-1]
 
 
-def _servo_channel_by_motor_name() -> dict[str, int]:
-    """Motor name to servo channel, so /joint_states names can be counted.
+def _parse_motors(
+    response: dict[str, Any],
+) -> tuple[dict[int, list[int]], dict[str, int]]:
+    """Derive both motor views from one motors payload.
 
-    /joint_states publishes motor names, not channel numbers; without this mapping the
-    match count would always be zero.
+    Returns ``(expected, name_to_channel)``: the expected servo ids per controller
+    number, and the motor name to channel mapping /joint_states names are counted with.
+    Both come from the same list, so parsing them together keeps the two views
+    consistent and lets the startup scan call the API once instead of three times.
+
+    Only ``feetech_st_serial`` motors are serial servos. A Tinkerforge-only robot
+    (pib5edu) legitimately has 26 ``tinkerforge_bricklet`` motors, so an empty result
+    here means "no serial servos", NOT "the API is unreachable" (PR-2397).
     """
-    ok, response = motor_client.get_all_motors()
-    if not ok or not isinstance(response, dict):
-        _LOG.warning("controller_scan: could not load motors from API")
-        return {}
-    mapping: dict[str, int] = {}
+    expected: dict[int, list[int]] = {}
+    name_to_channel: dict[str, int] = {}
     for motor in response.get("motors") or []:
         if not isinstance(motor, dict):
             continue
@@ -59,24 +64,18 @@ def _servo_channel_by_motor_name() -> dict[str, int]:
             continue
         if controller.get("kind") != "feetech_st_serial":
             continue
-        name = motor.get("name")
+        controller_number = controller.get("number")
         channel = motor.get("channel")
+        if isinstance(controller_number, int) and channel is not None:
+            expected.setdefault(controller_number, []).append(channel)
+        name = motor.get("name")
         if isinstance(name, str) and isinstance(channel, int):
-            mapping[name] = channel
-    return mapping
+            name_to_channel[name] = channel
+    return expected, name_to_channel
 
 
-def _controller_number_by_serial() -> dict[str, int]:
-    """Map the adapter serial to its controller number using the stored address.
-
-    The address lives in the controller table (controller_model.address) and is assigned
-    once, when the robot is provisioned. That is what lets the periodic status come from
-    the database and the published joint states instead of from bus probing.
-    """
-    ok, response = controller_client.get_all_controllers()
-    if not ok or not isinstance(response, dict):
-        _LOG.warning("controller_scan: could not load controllers from API")
-        return {}
+def _parse_controllers(response: dict[str, Any]) -> dict[str, int]:
+    """Map adapter serial to controller number from a controllers payload."""
     mapping: dict[str, int] = {}
     for controller in response.get("controllers") or []:
         if not isinstance(controller, dict):
@@ -90,28 +89,39 @@ def _controller_number_by_serial() -> dict[str, int]:
     return mapping
 
 
+def _servo_channel_by_motor_name() -> dict[str, int]:
+    """Motor name to servo channel, so /joint_states names can be counted.
+
+    /joint_states publishes motor names, not channel numbers; without this mapping the
+    match count would always be zero.
+    """
+    ok, response = motor_client.get_all_motors()
+    if not ok or not isinstance(response, dict):
+        _LOG.warning("controller_scan: could not load motors from API")
+        return {}
+    return _parse_motors(response)[1]
+
+
+def _controller_number_by_serial() -> dict[str, int]:
+    """Map the adapter serial to its controller number using the stored address.
+
+    The address lives in the controller table (controller_model.address) and is assigned
+    once, when the robot is provisioned. That is what lets the periodic status come from
+    the database and the published joint states instead of from bus probing.
+    """
+    ok, response = controller_client.get_all_controllers()
+    if not ok or not isinstance(response, dict):
+        _LOG.warning("controller_scan: could not load controllers from API")
+        return {}
+    return _parse_controllers(response)
+
+
 def _expected_servo_ids() -> dict[int, list[int]]:
     ok, response = motor_client.get_all_motors()
     if not ok or not isinstance(response, dict):
         _LOG.warning("controller_scan: could not load motors from API")
         return {}
-    expected: dict[int, list[int]] = {}
-    for motor in response.get("motors") or []:
-        if not isinstance(motor, dict):
-            continue
-        controller = motor.get("controller")
-        if not isinstance(controller, dict):
-            continue
-        if controller.get("kind") != "feetech_st_serial":
-            continue
-        controller_number = controller.get("number")
-        if not isinstance(controller_number, int):
-            continue
-        channel = motor.get("channel")
-        if channel is None:
-            continue
-        expected.setdefault(controller_number, []).append(channel)
-    return expected
+    return _parse_motors(response)[0]
 
 
 def _detected_serials(serial_dir: Path | None = None) -> list[str]:
@@ -254,14 +264,45 @@ def load_startup_configuration(
 ) -> tuple[dict[int, list[int]], dict[str, int], dict[str, int]]:
     """Load motor/controller configuration from the Flask API.
 
-    Returns ``(expected, name_to_channel, by_serial)``. Empty ``expected`` or
-    ``name_to_channel`` means the API was not reachable yet (cold start) and the
-    caller should retry rather than treating the empty mapping as final.
+    Returns ``(expected, name_to_channel, by_serial)``. The mappings carry no sign of
+    whether the API answered, so an empty result is ambiguous: use
+    :func:`fetch_startup_configuration` when the caller has to decide about retrying.
     """
     expected = expected_fn()
     name_to_channel = name_to_channel_fn()
     by_serial = by_serial_fn()
     return expected, name_to_channel, by_serial
+
+
+def fetch_startup_configuration(
+    *,
+    get_all_motors_fn=None,
+    get_all_controllers_fn=None,
+) -> tuple[bool, dict[int, list[int]], dict[str, int], dict[str, int]]:
+    """Load the startup configuration and tell API failure apart from "no servos".
+
+    Returns ``(api_ok, expected, name_to_channel, by_serial)``.
+
+    ``api_ok`` is True as soon as the motors request succeeds and returns a dict - the
+    empty ``expected``/``name_to_channel`` of a Tinkerforge-only robot (pib5edu, 26
+    ``tinkerforge_bricklet`` motors, no serial servos) are a final answer, not a cold
+    start. Only a failed motors request means the API is not ready and the caller has
+    to retry (PR-2397: retrying on empty mappings burnt 60 s and 30 warnings per boot).
+    """
+    motors_fn = get_all_motors_fn or motor_client.get_all_motors
+    controllers_fn = get_all_controllers_fn or controller_client.get_all_controllers
+    motors_ok, motors_response = motors_fn()
+    controllers_ok, controllers_response = controllers_fn()
+    if not motors_ok or not isinstance(motors_response, dict):
+        _LOG.warning("controller_scan: could not load motors from API")
+        return False, {}, {}, {}
+    expected, name_to_channel = _parse_motors(motors_response)
+    by_serial: dict[str, int] = {}
+    if controllers_ok and isinstance(controllers_response, dict):
+        by_serial = _parse_controllers(controllers_response)
+    else:
+        _LOG.warning("controller_scan: could not load controllers from API")
+    return True, expected, name_to_channel, by_serial
 
 
 if rclpy is not None:
@@ -305,13 +346,15 @@ if rclpy is not None:
 
         def _startup_scan(self) -> None:
             self._startup_attempts += 1
-            self._expected, self._name_to_channel, self._by_serial = (
-                load_startup_configuration()
+            api_ok, self._expected, self._name_to_channel, self._by_serial = (
+                fetch_startup_configuration()
             )
             self._serials = _detected_serials()
-            if (
-                not self._expected or not self._name_to_channel
-            ) and self._startup_attempts < _STARTUP_MAX_ATTEMPTS:
+            # Retry only when the API itself failed. A reachable API with no serial
+            # servos (pib5edu runs 26 Tinkerforge bricklets) is a final answer: retrying
+            # it burnt _STARTUP_MAX_ATTEMPTS * _STARTUP_RETRY_DELAY_SEC and 30 warnings
+            # every boot (PR-2397).
+            if not api_ok and self._startup_attempts < _STARTUP_MAX_ATTEMPTS:
                 self.get_logger().warning(
                     f"controller_scan: API not ready yet (attempt {self._startup_attempts}/{_STARTUP_MAX_ATTEMPTS}); retrying in {_STARTUP_RETRY_DELAY_SEC}s"
                 )
@@ -322,6 +365,9 @@ if rclpy is not None:
                 return
 
             self.destroy_timer(self._startup_timer)
+            # Also False when the API answered with no serial servos, so _on_joint_states
+            # stays the fast no-op it already is for that robot instead of re-querying
+            # the API at 10 Hz.
             self._startup_completed = bool(self._expected and self._name_to_channel)
             assignments = build_detected_assignments(self._serials, self._expected)
             self._report(assignments)
@@ -339,11 +385,14 @@ if rclpy is not None:
             """
             if not self._expected or not self._name_to_channel:
                 if self._startup_completed:
-                    self._expected, self._name_to_channel, self._by_serial = (
-                        load_startup_configuration()
+                    _, expected, name_to_channel, by_serial = (
+                        fetch_startup_configuration()
                     )
-                    self._serials = _detected_serials()
-                    if self._expected and self._name_to_channel:
+                    if expected and name_to_channel:
+                        self._expected = expected
+                        self._name_to_channel = name_to_channel
+                        self._by_serial = by_serial
+                        self._serials = _detected_serials()
                         assignments = build_detected_assignments(
                             self._serials, self._expected
                         )
