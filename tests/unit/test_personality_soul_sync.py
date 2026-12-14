@@ -17,6 +17,10 @@ from pib_hermes_config import (
 )
 from service import personality_service, soul_service
 
+# SOUL.md is now the daemon's composition (identity + robot context, PR-2418);
+# keep a live motion model out of the compared text (PR-2176).
+pytestmark = pytest.mark.usefixtures("no_live_motion_model")
+
 # The tool names that used to be documented in the SOUL and must not come back.
 EXPECTED_MCP_TOOLS = (
     "mcp__pib__list_motors",
@@ -69,12 +73,18 @@ def provision_profiles_in_sandbox(monkeypatch):
 def test_update_description_writes_soul_file(
     tmp_path, monkeypatch, app_ctx, make_personality
 ):
+    from pib_hermes_config import compose_soul_text
+
     monkeypatch.setenv("PIB_HERMES_PROFILES_DIR", str(tmp_path))
 
     p = make_personality(description="alt")
     personality_service.update_personality(p.personality_id, {"description": "neu"})
 
-    assert soul_service.read_soul(p.personality_id) == "neu"
+    # PR-2418: the edit goes through the daemon's composition, not the bare text.
+    expected = compose_soul_text(soul_text="neu", personality_name=p.name)
+    assert soul_service.read_soul(p.personality_id) == expected
+    assert expected.startswith(f"Du bist der humanoide Roboter {p.name}.")
+    assert expected.rstrip("\n").endswith("neu")
 
 
 def test_create_personality_populates_description_with_full_soul(
