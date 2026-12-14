@@ -382,3 +382,67 @@ def test_a_variant_directory_without_a_bundle_is_not_offered(app, variant_root):
         body = client.get("/robot-model/variants").get_json()
 
     assert body["variants"] == ["pib5advanced", "pib5edu"]
+
+
+def test_the_variant_switch_serves_the_matching_bundle_and_manifest(app, variant_root):
+    """Switching the hardware variant switches the served model, with no mapping.
+
+    The joint catalogue is release data, so the 26 joint keys and names are the same
+    on both variants - only the bundle behind them changes. A robot that switched
+    variant must therefore see the other model and the other version, and still find
+    every joint it drives.
+    """
+    from service.system_property_service import HARDWARE_VARIANT_KEY, set_property
+
+    catalogue = json.loads(
+        (REPO_ROOT / "pib_api" / "flask" / "joint_catalogue.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    expected_keys = {entry["key"] for entry in catalogue["joints"]}
+
+    # Give the edu bundle a model of its own, so the served file is identifiable.
+    edu_model_path = variant_root / "pib5edu" / "model.json"
+    edu_model = json.loads(edu_model_path.read_text(encoding="utf-8"))
+    edu_model["build"] = "native-build-edu"
+    edu_model_path.write_text(json.dumps(edu_model), encoding="utf-8")
+
+    with app.test_client() as client:
+        first = client.get("/robot-model/manifest.json").get_json()
+        first_model = client.get("/robot-model/model.json").get_json()
+
+        with app.app_context():
+            set_property(HARDWARE_VARIANT_KEY, "pib5edu", "command")
+            db.session.commit()
+        rms.clear_manifest_cache()
+
+        second = client.get("/robot-model/manifest.json").get_json()
+        second_model = client.get("/robot-model/model.json").get_json()
+        variants = client.get("/robot-model/variants").get_json()
+
+    assert first["variant"] == "pib5advanced"
+    assert first["version"] == "v-advanced"
+    assert first["modelBuild"] == "native-build"
+    assert second["variant"] == "pib5edu"
+    assert second["version"] == "v-edu"
+    assert second["modelBuild"] == "native-build-edu"
+    assert first["version"] != second["version"]
+
+    # Each manifest describes the bundle that is served with it, not the other one.
+    for manifest in (first, second):
+        assert set(manifest["jointKeys"]) == expected_keys
+        assert len(manifest["jointKeys"]) == 26
+        assert manifest["files"] == {
+            "model": "/robot-model/model.json",
+            "mapping": None,
+        }
+        assert manifest["integrity"] == "ok"
+
+    # The model behind the manifest is the active bundle's own file.
+    assert first_model["build"] == "native-build"
+    assert second_model["build"] == "native-build-edu"
+    assert variants == {
+        "variants": ["pib5advanced", "pib5edu"],
+        "active": "pib5edu",
+        "served": "pib5edu",
+    }

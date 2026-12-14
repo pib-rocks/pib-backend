@@ -34,6 +34,16 @@ JOINT_DATA_VARIANTS = ("pib5advanced", "pib5edu")
 #: Rotation ranges in the hardware profiles are centidegrees.
 _CENTIDEGREES_PER_DEGREE = 100.0
 
+#: Nominal drive zero per joint family, in joint radians. ``zero_rad`` is added to the
+#: motor angle, so a positive zero moves the motor's centre up the joint's range: a
+#: shoulder servo that centres on the hanging arm covers 0..180 degrees, an elbow that
+#: centres on the bent forearm 0..135. Nominal only - a per-robot calibration replaces
+#: the measurement and sets ``verified``; the seed leaves it false.
+NOMINAL_ZERO_RAD = {
+    "shoulder_": math.pi / 2,
+    "elbow_": math.pi / 4,
+}
+
 
 class JointCatalogueError(ValueError):
     """The joint catalogue cannot be used as shipped.
@@ -228,6 +238,13 @@ def _release_joint_keys() -> list[str]:
     return reference or []
 
 
+def _nominal_zero_rad(key: str) -> float:
+    for prefix, zero_rad in NOMINAL_ZERO_RAD.items():
+        if key.startswith(prefix):
+            return zero_rad
+    return 0.0
+
+
 def _definition_payloads(
     path: Path | str | None = None,
 ) -> list[dict[str, Any]]:
@@ -235,7 +252,7 @@ def _definition_payloads(
     return [
         {
             **entry,
-            "zero_rad": 0.0,
+            "zero_rad": _nominal_zero_rad(entry["key"]),
             "operational_min_rad": entry["mechanical_min_rad"],
             "operational_max_rad": entry["mechanical_max_rad"],
             "ratio": 1.0,

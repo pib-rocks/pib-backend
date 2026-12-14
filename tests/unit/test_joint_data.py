@@ -216,7 +216,7 @@ def test_a_definition_carries_the_release_geometry(app_ctx):
     assert definition.operational_max_rad == pytest.approx(
         definition.mechanical_max_rad
     )
-    assert definition.zero_rad == 0.0
+    assert definition.zero_rad == pytest.approx(math.pi / 4)
     assert definition.ratio == 1.0
     assert definition.curve is None
 
@@ -226,6 +226,30 @@ def test_the_wrist_definition_keeps_its_symmetric_limits(app_ctx):
 
     assert definition.mechanical_min_rad == pytest.approx(-0.523599)
     assert definition.mechanical_max_rad == pytest.approx(0.523599)
+
+
+def test_the_nominal_zero_offsets_are_per_joint_family(app_ctx):
+    """The servo centre of a shoulder and an elbow is not the joint's own zero."""
+    for key in ("shoulder_vertical_left", "shoulder_horizontal_right"):
+        assert db.session.get(JointDefinition, key).zero_rad == pytest.approx(
+            math.pi / 2
+        ), key
+    for key in ("elbow_left", "elbow_right"):
+        assert db.session.get(JointDefinition, key).zero_rad == pytest.approx(
+            math.pi / 4
+        ), key
+    others = (
+        "tilt_forward_motor",
+        "turn_head_motor",
+        "wrist_left",
+        "wrist_right",
+        "upper_arm_left_rotation",
+        "lower_arm_right_rotation",
+        "index_left_stretch",
+        "thumb_right_opposition",
+    )
+    for key in others:
+        assert db.session.get(JointDefinition, key).zero_rad == 0.0, key
 
 
 # --- the variant binding --------------------------------------------------
@@ -346,7 +370,7 @@ def test_a_reseed_restores_the_release_but_keeps_the_calibration(app_ctx):
 
     restored = db.session.get(JointDefinition, "elbow_left")
     assert restored.urdf_joint == "dof_elbow_left"
-    assert restored.zero_rad == 0.0
+    assert restored.zero_rad == pytest.approx(math.pi / 4)
     assert restored.operational_max_rad == pytest.approx(2.35619)
     assert restored.ratio == 1.0
 
@@ -446,5 +470,7 @@ def test_the_seed_joints_command_restores_an_existing_database(app_ctx):
     assert result.exit_code == 0, result.output
     assert "created" in result.output
     db.session.expire_all()
-    assert db.session.get(JointDefinition, "elbow_left").zero_rad == 0.0
+    assert db.session.get(JointDefinition, "elbow_left").zero_rad == pytest.approx(
+        math.pi / 4
+    )
     assert db.session.get(JointCalibration, "elbow_left").offset_rad == 0.1
