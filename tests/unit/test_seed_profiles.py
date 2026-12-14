@@ -109,9 +109,9 @@ def test_edu_profiles_share_motor_parameters():
     """Defaults stay one shared object. Deviations sharing was narrowed on purpose.
 
     pib5edu extends the shared deviations. Six of the eight inverted motors already
-    have a finger entry there, so those entries are replaced; elbow_left and
-    shoulder_vertical_left are the new keys. The motors whose deviation object
-    differs are exactly the eight inverted ones.
+    have a finger entry there, so those entries are replaced; elbow_left,
+    shoulder_vertical_left and shoulder_horizontal_left are the new keys. The motors
+    whose deviation object differs are exactly the nine inverted ones.
     """
     pib4_profile = get_profile("pib4edu")
     pib5_profile = get_profile("pib5edu")
@@ -125,6 +125,7 @@ def test_edu_profiles_share_motor_parameters():
     inverted_motors = {
         "elbow_left",
         "shoulder_vertical_left",
+        "shoulder_horizontal_left",
         "index_right_stretch",
         "ring_right_stretch",
         "pinky_right_stretch",
@@ -151,7 +152,11 @@ def test_edu_profiles_share_motor_parameters():
         for name in shared_deviations
         if pib5_deviations[name] is not shared_deviations[name]
     }
-    assert extra_keys == {"elbow_left", "shoulder_vertical_left"}
+    assert extra_keys == {
+        "elbow_left",
+        "shoulder_vertical_left",
+        "shoulder_horizontal_left",
+    }
     assert replaced_keys == inverted_motors - extra_keys
     assert extra_keys | replaced_keys == inverted_motors
 

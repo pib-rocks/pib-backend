@@ -278,6 +278,13 @@ def test_an_advanced_binding_that_drives_the_other_way_is_negative(app_ctx):
     assert _binding("pib5advanced", "elbow_left").polarity == 1
 
 
+def test_an_edu_shoulder_horizontal_binding_drives_the_other_way(app_ctx):
+    # pib5edu mounts shoulder_horizontal_left with upper_endpoint 'min';
+    # the left and right shoulders must not share a polarity on this variant.
+    assert _binding("pib5edu", "shoulder_horizontal_left").polarity == -1
+    assert _binding("pib5edu", "shoulder_horizontal_right").polarity == 1
+
+
 def test_an_edu_binding_names_its_servo(app_ctx):
     binding = _binding("pib5edu", "elbow_left")
 
