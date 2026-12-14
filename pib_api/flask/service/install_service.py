@@ -393,10 +393,11 @@ def _restore_previous(dest: str, previous: str, had_previous: bool) -> None:
 
 
 def _apply_database_install() -> dict[str, Any]:
-    """Seed the joint data and clear the poses inside one transaction.
+    """Seed the joint data and clear the user poses inside one transaction.
 
     Nothing here commits until both halves ran; a failure rolls the whole transaction
-    back, which is what makes the bundle swap undoable.
+    back, which is what makes the bundle swap undoable. The protected system poses
+    (``Calibration`` and ``Startup/Resting``) are preserved by the pose reset.
     """
     from app.app import app, db
     from flask import has_app_context
@@ -434,10 +435,11 @@ def install_bundle(
     """Install one release bundle for one hardware variant.
 
     The bundle lands in ``<dest_root>/<variant>``. With ``seed_db`` the joint definition
-    and the variant bindings are seeded and every pose is deleted in the same
-    transaction; a database error restores the bundle that was installed before. With
-    ``seed_db=False`` only the files are installed, which is what a packaging step or a
-    file-only test needs.
+    and the variant bindings are seeded and every user pose is deleted in the same
+    transaction; the protected ``Calibration`` and ``Startup/Resting`` poses stay. A
+    database error restores the bundle that was installed before. With ``seed_db=False``
+    only the files are installed, which is what a packaging step or a file-only test
+    needs.
     """
     if not variant:
         raise ValueError("a hardware variant is required to install a robot model")

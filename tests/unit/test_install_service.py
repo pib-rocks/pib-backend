@@ -489,7 +489,24 @@ def _make_pose(name: str, motor_name: str = "elbow_left") -> Pose:
     return pose
 
 
-def test_install_deletes_every_pose_and_logs_the_referencing_program(
+def test_install_preserves_calibration_and_startup_poses(
+    app_ctx, model_root, tmp_path: Path
+):
+    _make_pose("wave")
+    db.session.commit()
+
+    zip_path = _bundle_zip(tmp_path)
+    result = install_bundle(str(zip_path), str(model_root), "pib5edu")
+
+    poses = result["database"]["poses"]
+    assert poses["deleted"] == 1
+    assert poses["preserved"] == ["Calibration", "Startup/Resting"]
+    names = {pose.name for pose in Pose.query.all()}
+    assert names == {"Calibration", "Startup/Resting"}
+    assert MotorPosition.query.filter_by(motor_name="elbow_left").count() == 2
+
+
+def test_install_deletes_every_user_pose_and_logs_the_referencing_program(
     app_ctx, model_root, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ):
     pose_used = _make_pose("wave")
@@ -508,8 +525,11 @@ def test_install_deletes_every_pose_and_logs_the_referencing_program(
 
     deleted = result["database"]["poses"]["deleted"]
     assert deleted >= 2
-    assert Pose.query.count() == 0
-    assert MotorPosition.query.filter_by(motor_name="elbow_left").count() == 0
+    assert {pose.name for pose in Pose.query.all()} == {
+        "Calibration",
+        "Startup/Resting",
+    }
+    assert MotorPosition.query.filter_by(motor_name="elbow_left").count() == 2
     # The program itself is untouched; only its pose is gone.
     assert Program.query.filter_by(name="wave_program").one() is not None
 
@@ -532,17 +552,24 @@ def test_a_pose_referenced_by_a_program_does_not_fail_the_install(
     result = install_bundle(str(zip_path), str(model_root), "pib5edu")
 
     assert result["variant"] == "pib5edu"
-    assert Pose.query.count() == 0
+    assert Pose.query.filter_by(name="reach").first() is None
 
 
-def test_a_deleted_pose_answers_404_by_name(app, app_ctx, model_root, tmp_path: Path):
+def test_an_install_keeps_the_system_poses_available(
+    app, app_ctx, model_root, tmp_path: Path
+):
     install_bundle(str(_bundle_zip(tmp_path)), str(model_root), "pib5advanced")
 
     with app.test_client() as client:
-        response = client.get("/pose/by-name/Startup/Resting")
+        startup = client.get("/pose/by-name/Startup/Resting")
+        calibration = client.get("/pose/by-name/Calibration")
 
-    assert response.status_code == 404
-    assert Pose.query.count() == 0
+    assert startup.status_code == 200
+    assert calibration.status_code == 200
+    assert {pose.name for pose in Pose.query.all()} == {
+        "Calibration",
+        "Startup/Resting",
+    }
 
 
 def test_calibrating_a_motor_without_a_startup_pose_still_works(app_ctx):
