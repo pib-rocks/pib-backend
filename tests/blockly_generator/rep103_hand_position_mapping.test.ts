@@ -1,16 +1,16 @@
 import { execFileSync } from "node:child_process";
 
 /**
- * Same axis permutation as pib_sdk.from_rep103 / to_rep103 (REP-103 body frame vs model frame).
+ * Same identity mapping as pib_sdk.from_rep103 / to_rep103 (native SDK model is already REP-103).
  * Duplicated here so generator tests stay meaningful when pib-sdk is not installed in CI.
  */
 function fromRep103(x: number, y: number, z: number): [number, number, number] {
-  return [y, -x, z];
+  return [x, y, z];
 }
 
 describe("REP-103 hand position axis mapping", () => {
-  it("maps 400 mm forward in REP-103 to model frame (0, -400, 0)", () => {
-    expect(fromRep103(400, 0, 0)).toEqual([0, -400, 0]);
+  it("keeps 400 mm forward in REP-103 as (400, 0, 0)", () => {
+    expect(fromRep103(400, 0, 0)).toEqual([400, 0, 0]);
   });
 
   it("matches pib_sdk.from_rep103 when pib-sdk is installed", () => {
@@ -21,7 +21,7 @@ try:
 except ImportError:
     sys.exit(2)
 result = list(from_rep103([400, 0, 0]))
-assert result == [0, -400, 0], result
+assert result == [400, 0, 0], result
 `;
     try {
       execFileSync("python3", ["-c", script], {

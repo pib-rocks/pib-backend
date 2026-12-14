@@ -215,7 +215,7 @@ def _answer(
 ) -> dict[str, Any]:
     chain = _chain(side)
     return {
-        "jointNames": list(chain.joint_names),
+        "jointNames": list(chain.motor_names),
         "jointsRad": joints,
         "reach": {
             "ok": ok,

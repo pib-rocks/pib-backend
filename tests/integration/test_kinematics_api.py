@@ -15,7 +15,7 @@ import pytest
 pib_sdk = pytest.importorskip("pib_sdk")
 from pib_sdk import ArmKinematics
 
-ZERO_RIGHT_MM = (-609.1, 106.2, 731.7)
+ZERO_RIGHT_MM = (0.0, -226.0, 191.95)
 
 
 @pytest.fixture()
@@ -57,7 +57,7 @@ class TestAnswer:
         assert body["reach"]["distanceMm"] == 0
         assert body["reach"]["blockedBy"] is None
         assert len(body["jointsRad"]) == 6
-        assert body["jointNames"]
+        assert body["jointNames"] == list(ArmKinematics("right").motor_names)
         assert body["elapsedMs"] >= 0
 
         chain = ArmKinematics("right")
@@ -76,10 +76,9 @@ class TestAnswer:
         assert body["jointsRad"] is None
 
     def test_target_beyond_reach_stops_at_the_edge(self, client):
-        # Along the arm's own direction, 1.2 m out - past the 1.04 m reach, but the ray crosses
-        # the workspace, so the answer is the boundary posture plus the remaining distance.
-        direction = [c / 956.0 for c in ZERO_RIGHT_MM]
-        target = [c * 1200.0 / 1000.0 for c in direction]
+        # Along the reachable `observe` ray [0.407, -0.2885, 0.7343] (~0.89 m), extended
+        # to 1.25 m out so it crosses the workspace boundary cleanly and clamps at the edge.
+        target = [0.407 / 0.888 * 1.25, -0.2885 / 0.888 * 1.25, 0.7343 / 0.888 * 1.25]
         response = _post(client, {"side": "right", "xyzM": target})
         assert response.status_code == 200
         body = response.get_json()
@@ -109,7 +108,7 @@ class TestAnswer:
             client,
             {
                 "side": "right",
-                "xyzM": [-0.66, 0.10, 0.79],
+                "xyzM": [-0.66, -0.10, 0.79],
                 "restarts": 2,
                 "maxIterations": 60,
             },
