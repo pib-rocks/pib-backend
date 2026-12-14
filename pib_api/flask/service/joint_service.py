@@ -44,6 +44,16 @@ NOMINAL_ZERO_RAD = {
     "elbow_": math.pi / 4,
 }
 
+#: The finger linkages are not 1:1. The motors travel their full -90..+90 degree
+#: range while a stretch finger moves 0..90 degrees and thumb opposition moves
+#: 0..120 degrees. Their motor centre is therefore the middle of the joint range,
+#: not the joint's zero: one motor radian is twice a stretch radian and 1.5 times
+#: a thumb-opposition radian.
+NOMINAL_FINGER_STRETCH_ZERO_RAD = math.pi / 4
+NOMINAL_THUMB_OPPOSITION_ZERO_RAD = math.pi / 3
+FINGER_STRETCH_RATIO = 2.0
+THUMB_OPPOSITION_RATIO = 1.5
+
 
 class JointCatalogueError(ValueError):
     """The joint catalogue cannot be used as shipped.
@@ -242,7 +252,19 @@ def _nominal_zero_rad(key: str) -> float:
     for prefix, zero_rad in NOMINAL_ZERO_RAD.items():
         if key.startswith(prefix):
             return zero_rad
+    if key.endswith("_stretch"):
+        return NOMINAL_FINGER_STRETCH_ZERO_RAD
+    if key.endswith("_opposition"):
+        return NOMINAL_THUMB_OPPOSITION_ZERO_RAD
     return 0.0
+
+
+def _nominal_ratio(key: str) -> float:
+    if key.endswith("_stretch"):
+        return FINGER_STRETCH_RATIO
+    if key.endswith("_opposition"):
+        return THUMB_OPPOSITION_RATIO
+    return 1.0
 
 
 def _definition_payloads(
@@ -255,7 +277,7 @@ def _definition_payloads(
             "zero_rad": _nominal_zero_rad(entry["key"]),
             "operational_min_rad": entry["mechanical_min_rad"],
             "operational_max_rad": entry["mechanical_max_rad"],
-            "ratio": 1.0,
+            "ratio": _nominal_ratio(entry["key"]),
             "curve": None,
         }
         for entry in load_catalogue(path, expected_keys=_release_joint_keys())

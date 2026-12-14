@@ -238,6 +238,19 @@ def test_the_nominal_zero_offsets_are_per_joint_family(app_ctx):
         assert db.session.get(JointDefinition, key).zero_rad == pytest.approx(
             math.pi / 4
         ), key
+    for key in (
+        "index_left_stretch",
+        "middle_right_stretch",
+        "thumb_left_stretch",
+        "thumb_right_stretch",
+    ):
+        definition = db.session.get(JointDefinition, key)
+        assert definition.zero_rad == pytest.approx(math.pi / 4), key
+        assert definition.ratio == 2.0, key
+    for key in ("thumb_left_opposition", "thumb_right_opposition"):
+        definition = db.session.get(JointDefinition, key)
+        assert definition.zero_rad == pytest.approx(math.pi / 3), key
+        assert definition.ratio == 1.5, key
     others = (
         "tilt_forward_motor",
         "turn_head_motor",
@@ -245,11 +258,11 @@ def test_the_nominal_zero_offsets_are_per_joint_family(app_ctx):
         "wrist_right",
         "upper_arm_left_rotation",
         "lower_arm_right_rotation",
-        "index_left_stretch",
-        "thumb_right_opposition",
     )
     for key in others:
-        assert db.session.get(JointDefinition, key).zero_rad == 0.0, key
+        definition = db.session.get(JointDefinition, key)
+        assert definition.zero_rad == 0.0, key
+        assert definition.ratio == 1.0, key
 
 
 # --- the variant binding --------------------------------------------------
