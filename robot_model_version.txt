@@ -1,2 +1,9 @@
-v0.14.0
-62dd66edae5f94a7ddd66bdf452487c47d6bde500f655fa66a9de6fd31bf5039
+v0.14.1
+b6a137624e4ee1d91b766fc28ec59c29d59c8cfd99b056a83b90795beb834c71
+# Line 1 is the release tag and line 2 the sha256 of the legacy archive
+# robot-model-<tag>.zip, so a reader that predates the per-variant native bundles
+# keeps working. The lines below pin one sha256 per native variant
+# (<variant>=<sha256>); an empty value means this tag carries no native bundle for
+# that variant yet, and install_robot_model.sh then refuses to install it.
+pib5advanced=a0e929126f86660c45971fc65f10b598e8bf9cc213e574f6a85dabf434bceb4c
+pib5edu=8744cf85c9e680fbcbcbcf6bbdbb372b4d0136c9a711e4fc03a4508218b86b92
