@@ -6,9 +6,12 @@ file: the assertions that pinned the section are replaced by assertions that it
 is absent.
 
 PR-2418: the file text comes from ``pib_hermes_config.compose_soul_text``, the
-same call ``hermes_daemon.ensure_profile_home`` makes. A bare description is now
-written under the identity line with the robot body description appended, so the
-API's edit path and a provisioning pass produce the same bytes.
+same call ``hermes_daemon.ensure_profile_home`` makes.
+
+PR-2424: a non-empty description is the personality's own identity and reaches
+the file verbatim, with the robot body description appended. The templated
+``Du bist der humanoide Roboter <name>.`` line is seeded only for a blank text,
+so a custom identity is never overridden by a fixed prefix.
 """
 
 import os
@@ -54,13 +57,33 @@ def test_soul_path_defaults_to_the_shared_mount(monkeypatch):
 def test_write_then_read_roundtrip(tmp_path, monkeypatch):
     monkeypatch.setenv("PIB_HERMES_PROFILES_DIR", str(tmp_path))
     written = write_soul("abc-123", "Du bist pib.", robot_context="")
-    # A bare description is folded under the personality's identity line, the
-    # same composition the daemon writes at provisioning time.
+    # PR-2424: a non-empty description is the personality's own identity, so the
+    # file is exactly that text and no fixed robot line is prepended.
     assert written == compose_soul_text(
         soul_text="Du bist pib.", personality_name="pib", robot_context=""
     )
-    assert written.startswith("Du bist der humanoide Roboter pib.")
+    assert written == "Du bist pib.\n"
+    assert "Du bist der humanoide Roboter pib." not in written
     assert written.endswith("Du bist pib.\n")
+    assert read_soul("abc-123") == written
+
+
+def test_a_custom_identity_is_written_verbatim(tmp_path, monkeypatch):
+    """The regression: a custom description must not be wrapped in a fixed line.
+
+    ``personality_service`` used to send every description through the template,
+    so "Du bist Zaphod." became "Du bist der humanoide Roboter <name>.\\n\\nDu bist
+    Zaphod." — the fixed prefix overrode the personality the user had written,
+    while the Direct transport passed the same text through unchanged.
+    """
+    monkeypatch.setenv("PIB_HERMES_PROFILES_DIR", str(tmp_path))
+    custom = "Du bist Zaphod, ein humanoider Roboter mit zwei Köpfen."
+
+    written = write_soul("abc-123", custom, personality_name="jb3", robot_context="")
+
+    assert written == custom + "\n"
+    assert written.startswith("Du bist Zaphod, ein humanoider Roboter")
+    assert "Du bist der humanoide Roboter jb3." not in written
     assert read_soul("abc-123") == written
 
 
@@ -110,7 +133,10 @@ def test_rewriting_a_composed_soul_does_not_stack_the_robot_context(
 
     assert second == first
     assert second.count(ROBOT_CONTEXT_INSTRUCTION) == 1
-    assert second.count("Du bist der humanoide Roboter Eva.") == 1
+    assert second.count(ROBOT_CONTEXT) == 1
+    # PR-2424: the stored identity stays the custom one; no robot line is added.
+    assert second.startswith("Sei freundlich.")
+    assert "Du bist der humanoide Roboter Eva." not in second
 
 
 def test_write_blank_seeds_default_template_and_returns_content(tmp_path, monkeypatch):
@@ -172,7 +198,9 @@ def test_a_missing_motion_model_still_writes_a_complete_soul(tmp_path, monkeypat
 
     written = write_soul("abc-123", "Sei freundlich.", personality_name="Eva")
 
-    assert written == build_default_soul_text("Eva", "Sei freundlich.")
+    # PR-2424: a custom identity is written verbatim; the missing robot
+    # description only costs the appended motion model, not the identity.
+    assert written == "Sei freundlich.\n"
     assert ROBOT_CONTEXT_INSTRUCTION not in written
 
 

@@ -75,10 +75,10 @@ def write_soul(
     """Write the composed SOUL text to the profile, creating parent dirs.
 
     ``text`` is the personality's stored description. A blank text seeds the
-    default identity for ``personality_name``; anything else is folded under the
-    identity line the way the daemon does it. A text that is already a composed
-    SOUL (it starts with the identity line) is re-rendered as-is, so an append
-    cannot stack a second identity.
+    default identity for ``personality_name``; anything else is that
+    personality's own identity and is written verbatim (PR-2424), so an edit in
+    the SOUL editor cannot be overridden by a fixed robot line and cannot stack
+    a second identity.
 
     ``robot_context`` is the compact motion model. ``None`` reads it from this
     API's motor table, which is what the daemon's provisioning pass gets from the
