@@ -660,7 +660,7 @@ function write_installed_revision_file() {
 }
 
 # record_installed_revisions: write the revision facts of both checkouts. UPDATE_DIR (or
-# PIB_UPDATE_DIR, which installation_scripts/docker_install.sh honours) overrides the
+# PIB_UPDATE_DIR, shared with the Docker installation helper) overrides the
 # directory; it defaults to ${APP_DIR}/.update, where every other update artefact lives.
 function record_installed_revisions() {
   local update_dir="${UPDATE_DIR:-${PIB_UPDATE_DIR:-${APP_DIR}/.update}}"
