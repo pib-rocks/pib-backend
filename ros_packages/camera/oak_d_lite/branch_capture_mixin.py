@@ -496,6 +496,95 @@ class BranchCaptureMixin:
         msg.data = list(jpeg_bytes)
         pub.publish(msg)
 
+    def _capture_color_frame(self, now: float) -> bool:
+        """Drain at most one colour packet and refresh the cached frame.
+
+        Extracted from the timer tick so ``/get_camera_image`` can refresh the
+        cache itself when idle throttling (or a fresh pipeline) left it empty.
+        Returns ``True`` when a packet was consumed, i.e. the cache now holds a
+        newer frame.
+        """
+
+        if not self.queue:
+            return False
+        image_rgb = self._pending_color_packet
+        self._pending_color_packet = None
+        if image_rgb is None:
+            image_rgb = self.queue.tryGet()
+        if image_rgb is None:
+            return False
+        self._last_idle_frame_monotonic = now
+        self._preview_packet = image_rgb
+        jpeg_bytes = self._extract_packet_jpeg(image_rgb)
+        if jpeg_bytes is not None:
+            self.current_jpeg_bytes = jpeg_bytes
+            self.current_frame = None
+            self.current_source_size = self._published_frame_size()
+            if getattr(self, "mjpeg_buffer", None) is not None:
+                self.mjpeg_buffer.publish(jpeg_bytes)
+            self._publish_compressed_image(jpeg_bytes)
+            if self.hand_decoder_queue is not None:
+                self._count_hand_stage("colour_isp")
+            if self.imitation_queue is not None:
+                self._count_imitation_stage("colour_isp")
+            self.publish_face_center(None)
+            return True
+        frame = image_rgb.getCvFrame()
+        self.current_source_size = (frame.shape[1], frame.shape[0])
+        if (
+            frame.shape[1] != self.preview_width
+            or frame.shape[0] != self.preview_height
+        ):
+            frame = stereo.cv2.resize(frame, (self.preview_width, self.preview_height))
+        self.current_frame = frame
+        self.current_jpeg_bytes = b""
+        if self.hand_decoder_queue is not None:
+            self._count_hand_stage("colour_isp")
+        if self.imitation_queue is not None:
+            self._count_imitation_stage("colour_isp")
+        self.publish_face_center(frame)
+        if (
+            getattr(self, "compressed_publisher_", None) is not None
+            and self.compressed_publisher_.get_subscription_count() > 0
+        ):
+            ok, buf = stereo.cv2.imencode(
+                ".jpg",
+                frame,
+                [int(stereo.cv2.IMWRITE_JPEG_QUALITY), self.quality_factor],
+            )
+            if ok:
+                raw_jpeg = bytes(buf)
+                self.current_jpeg_bytes = raw_jpeg
+                if getattr(self, "mjpeg_buffer", None) is not None:
+                    self.mjpeg_buffer.publish(raw_jpeg)
+                self._publish_compressed_image(raw_jpeg)
+        return True
+
+    def _refresh_camera_frame_for_service(self, now: float) -> None:
+        """Populate the colour cache before answering ``/get_camera_image``.
+
+        ``timer_callback`` and the service share one single-threaded executor,
+        so waiting on an event the timer would set can only deadlock; poll the
+        colour queue here instead. With a cached frame one non-blocking drain
+        suffices - the client just wants the latest frame - while an empty cache
+        (cold start, or an idle-gated pipeline rebuild) waits a short bounded
+        time for the first packet to arrive.
+        """
+
+        if getattr(self, "queue", None) is None:
+            return
+        has_cached_frame = bool(getattr(self, "current_jpeg_bytes", b"")) or (
+            getattr(self, "current_frame", None) is not None
+        )
+        if has_cached_frame:
+            self._capture_color_frame(now)
+            return
+        deadline = now + stereo.CAMERA_SERVICE_FRAME_WAIT_SECONDS
+        while not self._capture_color_frame(stereo.time.monotonic()):
+            if stereo.time.monotonic() >= deadline:
+                return
+            stereo.time.sleep(stereo.CAMERA_SERVICE_POLL_INTERVAL_SECONDS)
+
     def _idle_camera_frame_interval(self) -> float:
         raw = stereo.os.environ.get("PIB_CAMERA_IDLE_INTERVAL_SEC", "").strip()
         if not raw:
