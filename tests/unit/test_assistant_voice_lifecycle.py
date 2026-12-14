@@ -23,7 +23,13 @@ import pytest
 from ros_stubs import install_ros_stubs
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "ros_packages/voice_assistant/voice_assistant/assistant.py"
+VOICE_PKG = ROOT / "ros_packages" / "voice_assistant"
+SOURCE = VOICE_PKG / "voice_assistant/assistant.py"
+
+# The mixins are real modules under this path; without it the fixture import
+# only worked when another test module had already appended it to sys.path.
+if str(VOICE_PKG) not in sys.path:
+    sys.path.insert(0, str(VOICE_PKG))
 
 
 class ManualTimer:
@@ -132,9 +138,9 @@ def assistant_node(monkeypatch):
         "_CLEAR_PLAYBACK_ACK_LOG_SECONDS",
     ):
         setattr(assistant_stub, key, ns[key])
-    assistant_stub.voice_assistant_client = SimpleNamespace()
     monkeypatch.setitem(sys.modules, "voice_assistant.assistant", assistant_stub)
 
+    import voice_assistant.assistant_turn_callbacks_mixin as turn_callbacks_module
     from voice_assistant.assistant_latency_mixin import AssistantLatencyMixin
     from voice_assistant.assistant_turn_callbacks_mixin import (
         AssistantTurnCallbacksMixin,
@@ -180,10 +186,13 @@ def assistant_node(monkeypatch):
         channel="direct",
     )
     node.personality = personality
-    ns["voice_assistant_client"] = SimpleNamespace(
-        get_personality_from_chat=lambda chat: (True, personality)
+    # The mixin imports the client module itself (PR-2274): provide the fake on
+    # the module that resolves the personality, never on the assistant stub.
+    monkeypatch.setattr(
+        turn_callbacks_module,
+        "voice_assistant_client",
+        SimpleNamespace(get_personality_from_chat=lambda chat: (True, personality)),
     )
-    assistant_stub.voice_assistant_client = ns["voice_assistant_client"]
     node.cycle = 0
     node.turning_off = False
     node.chat_id_to_is_listening = {"chat-a": True, "chat-b": True}
@@ -308,6 +317,40 @@ def test_off_teardown_and_pending_handover_use_actual_update_state(assistant_nod
     old()
     assert node._answer_audio_pending
     assert node.state.chat_id == "chat-b"
+
+
+def test_turning_on_resolves_personality_without_assistant_reexport(assistant_node):
+    """PR-2274: turning the voice on crashed on a stale re-export.
+
+    ``update_state(True, chat)`` used to read
+    ``_assistant().voice_assistant_client``. PR-2260 removed that import from
+    ``assistant.py``, so the real node died with
+    ``AttributeError: module 'voice_assistant.assistant' has no attribute
+    'voice_assistant_client'`` and the assistant container stayed unhealthy.
+    """
+    node = assistant_node
+    module = sys.modules["voice_assistant.assistant_turn_callbacks_mixin"]
+    resolved = []
+
+    def get_personality_from_chat(chat_id):
+        resolved.append(chat_id)
+        return True, node.personality
+
+    module.voice_assistant_client.get_personality_from_chat = get_personality_from_chat
+
+    assert node.update_state(True, "chat-a") is True
+    assert resolved == ["chat-a"]
+    assert node.state.turned_on
+    assert node.state.chat_id == "chat-a"
+
+
+def test_turn_callbacks_mixin_imports_the_client_itself():
+    """The dependency belongs to the mixin; the assistant module only re-exported it."""
+    module = sys.modules["voice_assistant.assistant_turn_callbacks_mixin"]
+    assert hasattr(module, "voice_assistant_client")
+    assert "_assistant().voice_assistant_client" not in Path(module.__file__).read_text(
+        encoding="utf-8"
+    )
 
 
 def test_pending_guard_is_silent_and_watchdog_fails_off(assistant_node):
