@@ -1,14 +1,17 @@
 # Resource-minimal Home Assistant configuration for pib SmartHome & Matter hub.
 # Intentionally omits default_config, history, logbook, energy, media_source,
 # cloud, mobile_app, map, ssdp, and usb to minimize RAM and eliminate SD wear.
+# Two further sections are deliberately absent because Home Assistant fails their
+# setup on every boot (PR-2398):
+#   * the Matter integration cannot be set up from YAML any more, it is added
+#     through its own config entry, so a YAML "matter" section is an error;
+#   * the recorder is not needed without default_config/history/logbook, and the
+#     former in-memory SQLite database URL here is rejected by Home Assistant
+#     ("In-memory SQLite database is not supported"), failing recorder setup.
+# Only the sections below are configured; do not re-add either of the two above.
 http:
   server_port: 8123
 api:
 websocket_api:
-matter:
 logger:
   default: warning
-recorder:
-  db_url: "sqlite:///:memory:"
-  purge_keep_days: 1
-  commit_interval: 3600

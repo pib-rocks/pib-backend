@@ -779,15 +779,76 @@ function install_depthai_udev_rules() {
 }
 
 function seed_homeassistant_minimal_config() {
-  sudo -u pib mkdir -p /home/pib/app/homeassistant /home/pib/app/matter-server
-  local dest="/home/pib/app/homeassistant/configuration.yaml"
-  if [ -f "$dest" ]; then
+  local app_dir="${PIB_HA_APP_DIR:-/home/pib/app}"
+  local dest="${PIB_HA_CONFIG:-${app_dir}/homeassistant/configuration.yaml}"
+  local template="${BACKEND_DIR}/setup/setup_files/homeassistant_configuration.yaml"
+
+  if [ -z "$dest" ] || [ -z "$template" ]; then
+    print ERROR "internal error: Home Assistant config paths are empty"
+    return 1
+  fi
+
+  sudo -u pib mkdir -p "${dest%/*}" "${app_dir}/matter-server"
+
+  if [ ! -f "$dest" ]; then
+    sudo cp "$template" "$dest"
+    sudo chown pib:pib "$dest"
+    print SUCCESS "Seeded minimal Home Assistant configuration at $dest"
+    return 0
+  fi
+
+  # Repair the configs seeded by older releases, which did not start cleanly:
+  # Home Assistant rejects `matter:` ("does not support YAML setup") and an
+  # in-memory recorder ("In-memory SQLite database is not supported"), so both
+  # error on every boot. Only those known-broken keys are touched; every other
+  # user entry is kept as it is.
+  local strip_matter=false
+  local strip_recorder=false
+  if grep -qE '^matter:' "$dest"; then
+    strip_matter=true
+  fi
+  if grep -qF 'sqlite:///:memory:' "$dest"; then
+    strip_recorder=true
+  fi
+
+  if [ "$strip_matter" = false ] && [ "$strip_recorder" = false ]; then
     print INFO "Home Assistant configuration.yaml already present"
     return 0
   fi
-  sudo cp "$BACKEND_DIR/setup/setup_files/homeassistant_configuration.yaml" "$dest"
+
+  # Keep the broken file for reference. Only the first one is written, so a
+  # later setup run cannot replace the original with an already-repaired copy.
+  if [ ! -f "${dest}.bak" ]; then
+    sudo cp -p "$dest" "${dest}.bak"
+    sudo chown pib:pib "${dest}.bak"
+  fi
+
+  # Drop each broken top-level key together with its indented block. Any line
+  # that starts in column 0 ends a block, so unrelated sections survive.
+  local repaired
+  repaired="$(mktemp)"
+  awk -v strip_matter="$strip_matter" -v strip_recorder="$strip_recorder" '
+    /^[^[:space:]#]/ { skipping = 0 }
+    skipping { next }
+    strip_matter == "true" && /^matter:/ { skipping = 1; next }
+    strip_recorder == "true" && /^recorder:/ { skipping = 1; next }
+    { print }
+  ' "$dest" > "$repaired" || {
+    rm -f "$repaired"
+    print ERROR "could not rewrite $dest"
+    return 1
+  }
+
+  if ! [ -s "$repaired" ]; then
+    rm -f "$repaired"
+    print ERROR "refusing to replace $dest with an empty file; see ${dest}.bak"
+    return 1
+  fi
+
+  sudo cp "$repaired" "$dest"
   sudo chown pib:pib "$dest"
-  print SUCCESS "Seeded minimal Home Assistant configuration at $dest"
+  rm -f "$repaired"
+  print SUCCESS "Removed the broken matter/recorder keys from $dest (backup: ${dest}.bak)"
 }
 
 # Install pib-sdk and pib_mcp_server into system Python so Marimo notebooks,
