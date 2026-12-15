@@ -847,7 +847,7 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(side: str = "both", parts: str = "al
                     )
                     targets["index_right_stretch"] = (
                         math.pi / 4.0
-                        + (a_idx * 5000.0 - 6000.0) * cdeg_to_rad / 2.0
+                        + (-(a_idx * 5000.0 - 6000.0)) * cdeg_to_rad / 2.0
                     )
                     targets["middle_right_stretch"] = (
                         math.pi / 4.0
