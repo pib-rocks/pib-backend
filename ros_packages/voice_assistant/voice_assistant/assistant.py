@@ -19,6 +19,7 @@ from datatypes.srv import (
     CancelChatTurn,
 )
 from voice_assistant.chat_turn import (
+    REASON_NOT_LISTENING,
     STATE_CANCELLED,
     STATE_RUNNING,
     TextTurnRegistry,
@@ -602,6 +603,7 @@ class VoiceAssistantNode(
 
         # do not create a message, if chat is not listening
         if not self.get_is_listening(request.chat_id):
+            response.status_reason = REASON_NOT_LISTENING
             return response
 
         # Spoken barge-in only when voice is ON and this chat owns the channel.
