@@ -172,6 +172,6 @@ describe("model generators", () => {
         expect(declarations).toContain('"last_reject_log": 0.0');
         expect(declarations).toContain("logging.warning(");
         expect(declarations).toContain('_imitate_hands_state["last_rad"].update(pending_rad)');
-        expect(declarations).toContain('"pending_rad": dict(zip(names, rads))');
+        expect(declarations).toContain('_imitate_hands_state["pending_rad"] = dict(zip(names, rads))');
     });
 });
