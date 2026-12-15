@@ -108,6 +108,7 @@ def assistant_node(monkeypatch):
         "TurnBusy": _TurnBusy,
         "STATE_RUNNING": "running",
         "STATE_CANCELLED": "cancelled",
+        "REASON_NOT_LISTENING": "chat_not_listening",
         "turn_state_event": lambda *args, **kwargs: "{}",
         "CancelChatTurn": SimpleNamespace,
         "threading": SimpleNamespace(Timer=ManualTimer, Event=threading.Event),
@@ -247,10 +248,11 @@ def test_typed_chat_routing_matrix(assistant_node, on, chat, ready):
     node = assistant_node
     node.state.turned_on = on
     node.chat_id_to_is_listening[chat] = ready
-    response = SimpleNamespace(successful=False)
+    response = SimpleNamespace(successful=False, status_reason="")
     node.send_chat_message(SimpleNamespace(chat_id=chat, content="hello"), response)
     assert response.successful is ready
     if not ready:
+        assert response.status_reason == "chat_not_listening"
         node.chat.assert_not_called()
         node.play_audio_from_file.assert_not_called()
         return
