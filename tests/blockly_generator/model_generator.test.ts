@@ -363,7 +363,7 @@ right_by_name = dict(zip(right_names, right_rads))
 assert_native_limits(right_names, right_rads)
 assert abs(right_by_name["lower_arm_right_rotation"] - (-7400.0 * cdeg_to_rad_expected)) < 1e-6, right_by_name
 assert abs(right_by_name["elbow_right"] - (math.pi / 4.0 + 3700.0 * cdeg_to_rad_expected)) < 1e-6, right_by_name
-assert abs(right_by_name["index_right_stretch"] - (math.pi / 4.0 + (math.pi / 2.0 * 5000.0 - 6000.0) * cdeg_to_rad_expected / 2.0)) < 1e-6, right_by_name["index_right_stretch"]
+assert abs(right_by_name["index_right_stretch"] - (math.pi / 4.0 + (-(math.pi / 2.0 * 5000.0 - 6000.0)) * cdeg_to_rad_expected / 2.0)) < 1e-6, right_by_name["index_right_stretch"]
 
 # --- stretched index (a ~= pi) bends the other way ----------------------
 calls.clear()
