@@ -197,6 +197,15 @@ const detectionBlocks = Blockly.common.createBlockDefinitionsFromJsonArray([
         helpUrl: "",
     },
     {
+        type: "get_face_recognition_detections",
+        message0: "latest recognized faces",
+        output: "Array",
+        colour: 200,
+        tooltip:
+            'Returns the latest recognized faces as a list. Each face is [person_id, score, x_min, y_min, x_max, y_max] (indices 0 through 5), where person_id is the folder name or "unknown".',
+        helpUrl: "",
+    },
+    {
         type: "get_head_pose_detections",
         message0: "latest head pose detections",
         output: "Array",

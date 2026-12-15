@@ -1,6 +1,11 @@
 import {Block} from "blockly/core/block";
 import {Order, pythonGenerator} from "blockly/python";
-import {imitate_hands, start_model, stop_model} from "./model-generators";
+import {
+    get_face_recognition_detections,
+    imitate_hands,
+    start_model,
+    stop_model,
+} from "./model-generators";
 import {STOP_ALL_MODELS_VALUE} from "../program-blocks/model-blocks";
 
 type MockGenerator = typeof pythonGenerator & {
@@ -93,6 +98,37 @@ describe("model generators", () => {
         expect(declarations).toContain("def stop_all_models_with_sdk() -> None:");
         expect(declarations).toContain("models.stop_all_models()");
         expect(declarations).not.toContain("models.stop_model(");
+    });
+
+    it("generates get_face_recognition_detections with the crop topic", () => {
+        const generator = createGenerator();
+
+        expect(
+            get_face_recognition_detections({} as Block, generator),
+        ).toEqual(["get_face_recognition_detections()", Order.FUNCTION_CALL]);
+
+        const declarations = definitions(generator);
+        expect(declarations).toContain("import sys");
+        expect(declarations).toContain("import logging");
+        expect(declarations).toContain("import rclpy");
+        expect(declarations).toContain("import time");
+        expect(declarations).toContain(
+            "from datatypes.msg import DetectionArray",
+        );
+        expect(declarations).toContain(
+            '"/detections/face_recognition_crop"',
+        );
+        expect(declarations).toContain(
+            "subscription = node.create_subscription(",
+        );
+        expect(declarations).toContain(
+            "node.destroy_subscription(subscription)",
+        );
+        expect(declarations).toContain(
+            "logging.warning(\"no face recognition detections received\")",
+        );
+        expect(declarations).toContain("detection.label");
+        expect(declarations).toContain("for detection in message.detections");
     });
 
     it("generates imitate_hands with side and parts", () => {
