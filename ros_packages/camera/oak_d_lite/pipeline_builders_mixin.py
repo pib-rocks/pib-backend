@@ -4,17 +4,27 @@ from . import stereo as stereo
 
 from depthai_nodes.node import FrameCropper, GatherData, ParsingNeuralNetwork
 
+from .face_gallery import (
+    DEFAULT_RECOGNITION_THRESHOLD,
+    FaceGallery,
+    file_sha256,
+    load_or_enroll_gallery,
+    read_faces_dir,
+    read_recognition_threshold,
+)
 from .face_crop import (
     FACE_CROP_EXCLUSIVITY_RULE,
     FACE_CROP_TRANSLATORS,
     FACE_CROP_PADDING,
     FACE_DETECTOR_MODEL_ID,
+    FACE_RECOGNITION_MODEL_ID,
     GAZE_MODEL_ID,
     HEAD_POSE_MODEL_ID,
     face_crop_classifier_id,
     is_face_crop_composite,
     is_gaze_composite,
     packet_timestamp,
+    translate_face_recognition,
     translate_gaze,
 )
 from .hand_tracking import (
@@ -74,8 +84,65 @@ class PipelineBuildersMixin:
             )
             return stereo.DEFAULT_HAND_STARTUP_GRACE
 
+    def _face_recognition_requested(self):
+        """Whether the requested models include the ArcFace face-crop chain."""
+        for active_model in getattr(self, "_pipeline_models", ()):
+            model = getattr(active_model, "model", None)
+            if model is None or not is_face_crop_composite(model):
+                continue
+            if FACE_RECOGNITION_MODEL_ID in tuple(model.artifact_ids):
+                return True
+        return False
+
+    def _prepare_face_gallery(self):
+        """Enroll the face gallery before any pipeline claims the OAK device.
+
+        Enrollment runs host-fed frames through YuNet and ArcFace on its own
+        pipeline, so it has to happen while the device is still free - that is,
+        before ``dai.Pipeline()`` is created for the live camera. A missing or
+        empty gallery is not fatal: the chain then publishes every face as
+        ``unknown``.
+        """
+        self._face_recognition_threshold = read_recognition_threshold(self.get_logger())
+        detector = self.model_registry.get(FACE_DETECTOR_MODEL_ID)
+        recogniser = self.model_registry.get(FACE_RECOGNITION_MODEL_ID)
+        faces_dir = read_faces_dir()
+        if detector is None or recogniser is None:
+            self.get_logger().warning(
+                "Face recognition needs both the YuNet detector and the ArcFace "
+                "blob; publishing every face as unknown."
+            )
+            self._face_gallery = FaceGallery()
+            return self._face_gallery
+
+        self._face_gallery = load_or_enroll_gallery(
+            faces_dir,
+            detector.blob_path,
+            recogniser.blob_path,
+            blob_sha256=file_sha256(recogniser.blob_path),
+            logger=self.get_logger(),
+        )
+        if self._face_gallery.is_empty:
+            # One warning is enough: a rebuild must not repeat it.
+            if not getattr(self, "_face_gallery_warned", False):
+                self._face_gallery_warned = True
+                self.get_logger().warning(
+                    f"Face gallery at {faces_dir} is empty; every face is "
+                    "published as unknown until photos are added."
+                )
+        else:
+            self.get_logger().info(
+                f"Face gallery loaded {self._face_gallery.person_count} person(s) "
+                f"from {faces_dir}."
+            )
+        return self._face_gallery
+
     def _build_pipeline(self, include_stereo, usb_speed=None):
         """Build one colour pipeline, optionally including the stereo path."""
+        # Enrollment uses its own short-lived pipeline on the same device, so it
+        # must finish before the live pipeline below opens the OAK.
+        if self._face_recognition_requested():
+            self._prepare_face_gallery()
         if usb_speed is not None:
             self._dai_device = stereo.dai.Device(usb_speed)
             self.pipeline = stereo.dai.Pipeline(self._dai_device)
@@ -722,13 +789,36 @@ class PipelineBuildersMixin:
         )
         self.imitation_source_size = (detector_width, detector_height)
 
+    def _face_crop_translator_for(self, classifier_id):
+        """Bind the classifier's translator, with the gallery for face recognition."""
+        if classifier_id != FACE_RECOGNITION_MODEL_ID:
+            return FACE_CROP_TRANSLATORS[classifier_id]
+        gallery = getattr(self, "_face_gallery", None)
+        threshold = getattr(
+            self, "_face_recognition_threshold", DEFAULT_RECOGNITION_THRESHOLD
+        )
+
+        def translate(packet, face, frame_width, frame_height):
+            # The published call site passes four arguments for every face-crop
+            # chain, so the gallery and threshold are bound here instead.
+            return translate_face_recognition(
+                packet,
+                face,
+                frame_width,
+                frame_height,
+                gallery=gallery,
+                threshold=threshold,
+            )
+
+        return translate
+
     def _build_face_crop_pipeline(self, composite):
         """Add parsed YuNet detection, timestamped crops, and a raw classifier."""
         classifier_id = face_crop_classifier_id(composite.artifact_ids)
         if self.face_crop_model_id is not None:
             raise ValueError(FACE_CROP_EXCLUSIVITY_RULE)
         self.face_crop_model_id = composite.model_id
-        self.face_crop_translator = FACE_CROP_TRANSLATORS[classifier_id]
+        self.face_crop_translator = self._face_crop_translator_for(classifier_id)
         detector = self.model_registry.get(FACE_DETECTOR_MODEL_ID)
         classifier = self.model_registry.get(classifier_id)
         detection_archive = stereo.create_archive(detector.model_id, detector.blob_path)

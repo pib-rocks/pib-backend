@@ -188,6 +188,10 @@ services:
     volumes:
       - /dev/:/dev/
       - ${PIB_MODEL_STORE:-/home/pib/app/pib-models}:/models:ro
+      # One folder per person, one photo per file. Written by the operator, and
+      # the camera container stores the embedding cache inside it, so it mounts
+      # read-write.
+      - ${PIB_FACES_DIR:-/home/pib/app/pib-faces}:/data/faces
     devices:
       - /dev/bus/usb:/dev/bus/usb
     networks:
@@ -196,6 +200,8 @@ services:
       - PIB_CAMERA_STEREO=off
       - DEPTHAI_CRASHDUMP=0
       - FLASK_API_BASE_URL=http://flask-app:5000
+      - PIB_FACES_DIR=/data/faces
+      - PIB_FACE_RECOGNITION_THRESHOLD=${PIB_FACE_RECOGNITION_THRESHOLD:-0.40}
     restart: always
     logging:
       driver: "json-file"
