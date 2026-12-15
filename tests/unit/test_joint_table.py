@@ -223,6 +223,59 @@ class Database:
             self.add_binding(variant, key)
 
 
+class FailingStatement:
+    """A stand-in for the module's ``_connect`` whose one statement fails.
+
+    The backend keeps this database in WAL mode and writes a ``-shm`` beside it.
+    The driver reads the same directory read-only, so while the backend restarts
+    the database and its log are visible and the ``-shm`` is not, and a statement
+    fails with ``sqlite3.OperationalError``. This pretends to be that connection:
+    every other statement still reaches the real database, so a test names the read
+    that failed instead of taking the whole file away.
+    """
+
+    def __init__(self, statement: str) -> None:
+        self.statement = statement
+        #: Flip to False to let the same connection serve the statement again.
+        self.enabled = True
+        self.attempts: list[str] = []
+        self._connection: sqlite3.Connection | None = None
+
+    def __call__(self, db_path: Path) -> FailingStatement:
+        """Open a real read-only-equivalent connection and stand in for it."""
+        self._connection = sqlite3.connect(str(db_path))
+        self._connection.row_factory = sqlite3.Row
+        return self
+
+    @property
+    def row_factory(self):
+        return self._connection.row_factory
+
+    @row_factory.setter
+    def row_factory(self, value) -> None:
+        self._connection.row_factory = value
+
+    def execute(self, sql: str, parameters: tuple = ()):
+        self.attempts.append(sql)
+        if self.enabled and self.statement in sql:
+            raise sqlite3.OperationalError("unable to open database file")
+        return self._connection.execute(sql, parameters)
+
+    def close(self) -> None:
+        self._connection.close()
+
+
+def failing_statement(
+    monkeypatch: pytest.MonkeyPatch, statement: str
+) -> FailingStatement:
+    """Make the joint table's one statement fail the way a live WAL can."""
+    import pib_motors.joint_table as joint_table_module
+
+    failure = FailingStatement(statement)
+    monkeypatch.setattr(joint_table_module, "_connect", failure)
+    return failure
+
+
 @pytest.fixture()
 def database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Database:
     """A seeded database; the environment never decides which one a test reads."""
@@ -700,3 +753,112 @@ def test_reload_picks_up_a_verification(database):
     table.reload()
 
     assert table.joint_to_motor_centideg("elbow_left", math.radians(5.0)) == 500
+
+
+def _assert_unchanged(table, joints, names, variant) -> None:
+    """The failed reload left the last known-good table exactly in place."""
+    assert table.variant == variant
+    assert table.joints is joints
+    assert table.names is names
+    assert len(table.joints) == 26
+    assert table.joint_to_motor_centideg("elbow_left", math.radians(5.0)) == 500
+
+
+def test_a_reload_that_cannot_list_the_tables_keeps_the_previous_table(
+    database, monkeypatch: pytest.MonkeyPatch
+):
+    """A WAL whose ``-shm`` the read-only mount cannot see fails on the first read.
+
+    The driver may not turn that moment into a raw ``sqlite3.OperationalError``: the
+    node only catches ``JointTableError``, so this raises the named error and keeps
+    every joint the table had a moment ago.
+    """
+    table = load_joint_table(database.path)
+    variant, joints, names = table.variant, table.joints, table.names
+
+    failing_statement(monkeypatch, "FROM sqlite_master")
+
+    with pytest.raises(JointTableError) as error:
+        table.reload()
+
+    assert "cannot be read" in str(error.value)
+    assert str(database.path) in str(error.value)
+    assert isinstance(error.value.__cause__, sqlite3.Error)
+    _assert_unchanged(table, joints, names, variant)
+
+
+def test_a_reload_that_cannot_read_the_stored_variant_keeps_the_previous_table(
+    database, monkeypatch: pytest.MonkeyPatch
+):
+    table = load_joint_table(database.path)
+    variant, joints, names = table.variant, table.joints, table.names
+
+    failing_statement(monkeypatch, "FROM system_property")
+
+    with pytest.raises(JointTableError) as error:
+        table.reload()
+
+    assert "cannot be read" in str(error.value)
+    assert "unable to open database file" in str(error.value)
+    assert isinstance(error.value.__cause__, sqlite3.OperationalError)
+    _assert_unchanged(table, joints, names, variant)
+
+
+def test_a_reload_that_cannot_read_the_joints_keeps_the_previous_table(
+    database, monkeypatch: pytest.MonkeyPatch
+):
+    table = load_joint_table(database.path)
+    variant, joints, names = table.variant, table.joints, table.names
+
+    failing_statement(monkeypatch, "FROM joint_definition")
+
+    with pytest.raises(JointTableError) as error:
+        table.reload()
+
+    assert "cannot be read" in str(error.value)
+    assert isinstance(error.value.__cause__, sqlite3.OperationalError)
+    _assert_unchanged(table, joints, names, variant)
+
+
+def test_a_reload_over_a_half_written_database_keeps_the_previous_table(database):
+    """A restart can leave a file SQLite refuses to read; that is named, not raised."""
+    table = load_joint_table(database.path)
+    variant, joints, names = table.variant, table.joints, table.names
+
+    database.close()
+    database.path.write_bytes(b"not a database, a restart caught mid-write" * 64)
+
+    with pytest.raises(JointTableError) as error:
+        table.reload()
+
+    assert "cannot be read" in str(error.value)
+    assert isinstance(error.value.__cause__, sqlite3.DatabaseError)
+    _assert_unchanged(table, joints, names, variant)
+
+
+def test_a_loader_over_a_half_written_database_names_the_error(database):
+    database.close()
+    database.path.write_bytes(b"not a database, a restart caught mid-write" * 64)
+
+    with pytest.raises(JointTableError) as error:
+        load_joint_table(database.path)
+
+    assert str(database.path) in str(error.value)
+    assert "cannot be read" in str(error.value)
+
+
+def test_the_next_reload_after_a_failed_one_sees_the_recalibration(
+    database, monkeypatch: pytest.MonkeyPatch
+):
+    """The timer retries: one failed tick does not need a restart to recover."""
+    table = load_joint_table(database.path)
+    failure = failing_statement(monkeypatch, "FROM system_property")
+
+    with pytest.raises(JointTableError):
+        table.reload()
+
+    database.set_calibration("elbow_left", offset_rad=math.radians(3.0))
+    failure.enabled = False
+
+    assert table.reload() is table
+    assert table.joint_to_motor_centideg("elbow_left", math.radians(5.0)) == 800
