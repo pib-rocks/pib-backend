@@ -838,7 +838,7 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(side: str = "both", parts: str = "al
                     targets["shoulder_vertical_right"] = (
                         math.pi / 2.0 + (0.5 * sh_v - 1000.0) * cdeg_to_rad
                     )
-                    targets["lower_arm_right_rotation"] = 7400.0 * cdeg_to_rad
+                    targets["lower_arm_right_rotation"] = -7400.0 * cdeg_to_rad
                     targets["elbow_right"] = math.pi / 4.0 + 3700.0 * cdeg_to_rad
                 if parts in ("all", "fingers"):
                     targets["thumb_right_opposition"] = (
@@ -847,7 +847,7 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(side: str = "both", parts: str = "al
                     )
                     targets["index_right_stretch"] = (
                         math.pi / 4.0
-                        + (-(a_idx * 5000.0 - 6000.0)) * cdeg_to_rad / 2.0
+                        + (a_idx * 5000.0 - 6000.0) * cdeg_to_rad / 2.0
                     )
                     targets["middle_right_stretch"] = (
                         math.pi / 4.0
