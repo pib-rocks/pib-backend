@@ -410,6 +410,13 @@ def _stored_variant(db_path: Path) -> str:
             f"SELECT value FROM {_PROPERTY_TABLE} WHERE key = ?",
             (HARDWARE_VARIANT_PROPERTY_KEY,),
         ).fetchone()
+    except sqlite3.Error as error:
+        # A database the backend is rewriting - a WAL whose ``-shm`` the read-only
+        # mount cannot see, a file half-written during a restart - is a named error
+        # like any other, never a raw sqlite3 exception the node would not catch.
+        raise JointTableError(
+            f"joint table database {db_path} cannot be read: {error}"
+        ) from error
     finally:
         connection.close()
 

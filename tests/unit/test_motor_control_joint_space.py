@@ -35,7 +35,7 @@ if str(PIB_MOTORS_ROOT) not in sys.path:
 if str(MOTORS_PKG) not in sys.path:
     sys.path.insert(0, str(MOTORS_PKG))
 
-from test_joint_table import Database  # noqa: E402
+from test_joint_table import Database, failing_statement  # noqa: E402
 
 from pib_motors.joint_table import (  # noqa: E402
     JointTableError,
@@ -506,6 +506,74 @@ def test_a_reload_makes_a_recalibration_visible_without_a_restart(
     _apply(module, node, _trajectory(["elbow_left"], [math.radians(5.0)]))
 
     assert motors[0].writes == [500, 800]
+
+
+def test_a_reload_that_cannot_read_the_database_keeps_the_previous_table(
+    database: Database, monkeypatch
+) -> None:
+    """A backend restart makes the WAL briefly unreadable; the robot keeps working.
+
+    ``_reload_joint_table`` only catches ``JointTableError``, so this is also the
+    test that the driver's reads never leak a raw ``sqlite3`` exception.
+    """
+    table = load_joint_table(database.path)
+    variant, joints, names = table.variant, table.joints, table.names
+    lookup, motors = _motor_lookup("elbow_left")
+    module = _load_motor_control(lookup, motors)
+    node = _node(module, lookup, joint_table=table)
+
+    failing_statement(monkeypatch, "FROM system_property")
+
+    assert node._reload_joint_table() is table
+    assert node.joint_table is table
+    assert table.variant == variant
+    assert table.joints is joints
+    assert table.names is names
+
+    # The commands still go through the table that was good a moment ago.
+    response = _apply(module, node, _trajectory(["elbow_left"], [math.radians(5.0)]))
+    assert response.successful is True
+    assert motors[0].writes == [500]
+
+
+def test_a_reload_after_the_database_returns_picks_up_the_recalibration(
+    database: Database, monkeypatch
+) -> None:
+    """The next timer tick reads the tables again, with no restart."""
+    table = load_joint_table(database.path)
+    lookup, motors = _motor_lookup("elbow_left")
+    module = _load_motor_control(lookup, motors)
+    node = _node(module, lookup, joint_table=table)
+
+    failure = failing_statement(monkeypatch, "FROM system_property")
+    assert node._reload_joint_table() is table
+
+    database.set_calibration("elbow_left", offset_rad=math.radians(3.0))
+    failure.enabled = False
+
+    assert node._reload_joint_table() is table
+    _apply(module, node, _trajectory(["elbow_left"], [math.radians(5.0)]))
+    assert motors[0].writes == [800]
+
+
+def test_an_unreadable_database_with_no_table_yet_is_none_not_an_exception(
+    database: Database, monkeypatch
+) -> None:
+    """An install that lands later is picked up; until then there is no table."""
+    monkeypatch.setenv("PIB_JOINT_DB_PATH", str(database.path))
+    lookup, motors = _motor_lookup("elbow_left")
+    module = _load_motor_control(lookup, motors)
+    node = _node(module, lookup, joint_table=None)
+
+    failing_statement(monkeypatch, "FROM sqlite_master")
+
+    assert node._reload_joint_table() is None
+    assert node.joint_table is None
+
+    response = _apply(module, node, _trajectory(["elbow_left"], [math.radians(5.0)]))
+    assert response.successful is False
+    assert motors[0].writes == []
+    assert response.results[0].error_code == "no_joint_table"
 
 
 # --- joint states ---------------------------------------------------------
