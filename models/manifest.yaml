@@ -206,6 +206,18 @@ models:
   # This is the selectable end-to-end emotion model id. YuNet remains selectable
   # as a standalone detector; the crop-only classifier artifact does not.
   selectable: true
+- model_id: face_recognition_crop
+  task: face_recognition
+  composite: true
+  artifacts:
+  # YuNet finds the face on the device, ArcFace embeds the crop, and the host
+  # matches that embedding against the folder gallery with cosine similarity.
+  # The raw ArcFace entry stays non-selectable: on its own it only produces
+  # embeddings and cannot answer the recognition question.
+  - face_detection_yunet_160x120
+  - face-recognition-arcface-112x112
+  publish_topic: detections/face_recognition_crop
+  selectable: true
 - model_id: gaze-estimation-adas-0002
   selectable: false
   task: gaze_estimation

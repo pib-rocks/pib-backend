@@ -4,6 +4,16 @@ import math
 
 import numpy as np
 
+# The gallery module owns these constants, so the enrollment crop and the live
+# translator cannot describe the same network differently.
+from .face_gallery import (
+    DEFAULT_RECOGNITION_THRESHOLD,
+    EMBEDDING_DIM as FACE_RECOGNITION_EMBEDDING_DIM,
+    FACE_RECOGNITION_MODEL_ID,
+    FACE_RECOGNITION_OUTPUT_LAYER,
+    UNKNOWN_LABEL,
+)
+
 EMOTION_LABELS = ("neutral", "happy", "sad", "surprise", "anger")
 EMOTION_OUTPUT_LAYER = "prob_emotion"
 FACEMESH_INPUT_SIZE = 192
@@ -247,6 +257,81 @@ def translate_gaze_results(packets, faces, frame_width, frame_height):
     ]
 
 
+def arcface_embedding(packet, preferred_layer=FACE_RECOGNITION_OUTPUT_LAYER):
+    """Read the ArcFace embedding without assuming its exported tensor name.
+
+    The shipped blob names its single output ``pre_fc1/Fused_Add_``. A blob that
+    exports the tensor under another name is still usable while it carries
+    exactly one layer; anything else is refused instead of guessing.
+    """
+    names_getter = getattr(packet, "getAllLayerNames", None)
+    names = [str(name) for name in names_getter()] if callable(names_getter) else []
+    layer = preferred_layer
+    if names and preferred_layer not in names:
+        if len(names) != 1:
+            raise ValueError(
+                "face embedding must expose one output layer; found "
+                + ", ".join(sorted(names))
+            )
+        layer = names[0]
+    try:
+        values = packet.getTensor(layer)
+    except (KeyError, RuntimeError) as error:
+        raise ValueError(f"face embedding is missing required layer {layer}") from error
+
+    values = np.asarray(values, dtype=np.float64).reshape(-1)
+    if values.size != FACE_RECOGNITION_EMBEDDING_DIM:
+        raise ValueError(
+            f"face embedding has {values.size} values, expected "
+            f"{FACE_RECOGNITION_EMBEDDING_DIM}"
+        )
+    if not np.all(np.isfinite(values)):
+        raise ValueError("face embedding contains a non-finite value")
+    norm = float(np.linalg.norm(values))
+    if not math.isfinite(norm) or norm <= 1e-12:
+        raise ValueError("face embedding has no direction")
+    return (values / norm).astype(np.float32)
+
+
+def translate_face_recognition(
+    packet,
+    face,
+    frame_width,
+    frame_height,
+    gallery=None,
+    threshold=DEFAULT_RECOGNITION_THRESHOLD,
+    output_layer=FACE_RECOGNITION_OUTPUT_LAYER,
+):
+    """Match one face crop against the enrolled gallery."""
+    from datatypes.msg import Detection
+
+    embedding = arcface_embedding(packet, output_layer)
+    if gallery is None or getattr(gallery, "is_empty", True):
+        label, score, margin = UNKNOWN_LABEL, 0.0, 0.0
+    else:
+        label, score, margin = gallery.match(embedding, threshold=threshold)
+
+    detection = Detection()
+    detection.label = label
+    detection.score = float(score)
+    (
+        detection.x_min,
+        detection.y_min,
+        detection.x_max,
+        detection.y_max,
+    ) = _face_box_pixels(face, frame_width, frame_height)
+    detection.keypoint_names = []
+    detection.keypoint_x = []
+    detection.keypoint_y = []
+    detection.keypoint_z = []
+    detection.scalar_names = ["margin", "gallery_persons"]
+    detection.scalar_values = [
+        float(margin),
+        float(getattr(gallery, "person_count", 0) if gallery is not None else 0),
+    ]
+    return detection
+
+
 def facemesh_xyz(packet, preferred_layer=FACEMESH_OUTPUT_LAYER):
     """Read and validate the MediaPipe 468-point XYZ output."""
     try:
@@ -432,6 +517,7 @@ def translate_facial_landmarks_68(packet, face, frame_width, frame_height):
 
 
 FACE_CROP_TRANSLATORS = {
+    FACE_RECOGNITION_MODEL_ID: translate_face_recognition,
     "emotion_recognition_lfw_64x64": translate_emotion,
     "facial_landmarks_68_160x160": translate_facial_landmarks_68,
     "facemesh_192x192": translate_facemesh,
