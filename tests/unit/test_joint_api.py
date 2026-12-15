@@ -374,6 +374,78 @@ def test_a_pose_with_an_unknown_motor_is_a_named_error(app):
     assert "turn_head_motor_legacy" in response.get_json()["error"]
 
 
+# --- GET /pose/by-name/<name>/joints --------------------------------------
+
+
+def _rad_by_key(response) -> dict[str, float]:
+    return {joint["key"]: joint["rad"] for joint in response.get_json()["joints"]}
+
+
+def test_a_named_pose_reads_back_in_joint_radians(app):
+    """The name route answers the same joints as the id route, keyed by name."""
+    with app.app_context():
+        pose_id = Pose.query.filter(Pose.name == "Calibration").one().pose_id
+
+    with app.test_client() as client:
+        response = client.get("/pose/by-name/Calibration/joints")
+        by_id = client.get(f"/pose/{pose_id}/joints")
+
+    assert response.status_code == 200, response.get_data(as_text=True)
+    body = response.get_json()
+    assert body["poseId"] == pose_id
+    assert body["name"] == "Calibration"
+    assert len(body["joints"]) == 26
+    for joint in body["joints"]:
+        assert set(joint) == {"key", "urdfJoint", "rad"}
+        assert joint["urdfJoint"] == f"dof_{joint['key']}"
+    assert _rad_by_key(response) == _rad_by_key(by_id)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        # A seeded system pose whose name carries a slash, plain and encoded.
+        "/pose/by-name/Startup/Resting/joints",
+        "/pose/by-name/Startup%2FResting/joints",
+    ],
+)
+def test_a_named_pose_with_a_slash_in_its_name_keeps_its_name(app, path):
+    with app.app_context():
+        pose_id = Pose.query.filter(Pose.name == "Startup/Resting").one().pose_id
+
+    with app.test_client() as client:
+        response = client.get(path)
+        by_id = client.get(f"/pose/{pose_id}/joints")
+
+    assert response.status_code == 200, response.get_data(as_text=True)
+    body = response.get_json()
+    assert body["name"] == "Startup/Resting"
+    assert body["poseId"] == pose_id
+    assert len(body["joints"]) == 26
+    assert _rad_by_key(response) == _rad_by_key(by_id)
+
+
+def test_a_joints_request_for_an_unknown_pose_name_is_not_found(app):
+    with app.test_client() as client:
+        response = client.get("/pose/by-name/no-such-pose/joints")
+
+    assert response.status_code == 404
+
+
+def test_the_joints_route_leaves_the_stored_by_name_route_alone(app):
+    """The by-name route keeps serving the stored centidegrees of the same pose."""
+    with app.test_client() as client:
+        stored = client.get("/pose/by-name/Calibration")
+        joints = client.get("/pose/by-name/Calibration/joints")
+
+    assert stored.status_code == 200, stored.get_data(as_text=True)
+    body = stored.get_json()
+    assert body["name"] == "Calibration"
+    assert len(body["motorPositions"]) == 26
+    assert "joints" not in body
+    assert joints.status_code == 200, joints.get_data(as_text=True)
+
+
 # --- POST /pose/joints ----------------------------------------------------
 
 
