@@ -32,7 +32,7 @@ pib_sdk = pytest.importorskip(
 )
 
 #: Floor taken from tests/integration/requirements.txt ("pib-sdk>=0.10").
-REQUIRED_SDK_VERSION = "0.10.0"
+REQUIRED_SDK_VERSION = "0.10.1"
 
 
 def test_installed_pib_sdk_meets_the_declared_version_floor():
