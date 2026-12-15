@@ -594,6 +594,12 @@ def pose_joints(pose_id: str) -> dict[str, Any]:
     return _joint_view(pose, list_joints())
 
 
+def pose_joints_by_name(pose_name: str) -> dict[str, Any]:
+    """``GET /pose/by-name/<name>/joints``: a named pose converted to joint radians."""
+    pose = pose_service.get_pose_by_name(pose_name)
+    return _joint_view(pose, list_joints())
+
+
 def _validated_values(values: Any, joints: list[JointRange]) -> dict[str, float]:
     """The request's joint values, once every key and limit is known to hold."""
     if not isinstance(values, Mapping):

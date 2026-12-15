@@ -57,6 +57,16 @@ def get_all_poses():
     return jsonify({"poses": poses_schema.dump(poses)})
 
 
+@bp.route("/by-name/<path:name>/joints", methods=["GET"])
+def get_joints_of_pose_by_name(name: str):
+    """The named pose in joint radians, symmetric to GET /pose/<pose_id>/joints.
+
+    Registered before the plain name route so a name that carries a slash still
+    reaches its joints instead of being read as a longer pose name.
+    """
+    return jsonify(joint_api_service.pose_joints_by_name(name))
+
+
 @bp.route("/by-name/<path:name>", methods=["GET"])
 def get_pose_by_name(name: str):
     pose = pose_service.get_pose_by_name(name)
