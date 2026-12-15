@@ -422,9 +422,9 @@ def _send_chat_message(chat_id: str, content: str) -> None:
             )
             turn_on_resp = _await_service_response(connection, turn_on_id, 10)
             if turn_on_resp is not None and turn_on_resp.get("result") is True:
-                assert (turn_on_resp.get("values") or {}).get("successful") is True, (
-                    f"ROS /set_voice_assistant_state(turned_on=True) failed: {turn_on_resp}"
-                )
+                assert (turn_on_resp.get("values") or {}).get(
+                    "successful"
+                ) is True, f"ROS /set_voice_assistant_state(turned_on=True) failed: {turn_on_resp}"
 
         # Wait until start chime / prior TTS drain completes so get_is_listening(chat_id)
         # is True before /send_chat_message is sent (PR-2438).
