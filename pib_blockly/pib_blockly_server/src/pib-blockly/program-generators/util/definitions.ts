@@ -46,6 +46,8 @@ export const IMPORT_PIB_SDK_BACKEND =
 export const IMPORT_PIB_SDK_CAMERA =
     "from pib_sdk.features.camera import Camera";
 export const IMPORT_PIB_SDK_IMU = "from pib_sdk.features.imu import IMU";
+export const IMPORT_PIB_SDK_HAND_IMITATION =
+    "from pib_sdk.features.hand_imitation import HandImitationMapper";
 export const IMPORT_PIB_SDK_MODELS = "from pib_sdk import Models";
 export const IMPORT_MATH = "import math";
 export const IMPORT_URLPARSE = "from urllib.parse import urlparse";
