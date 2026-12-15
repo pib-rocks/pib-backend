@@ -3519,8 +3519,9 @@ class TestHandTrackingFast(unittest.TestCase):
         self.assertEqual(len(detection.keypoint_x), 21)
         self.assertEqual(
             detection.scalar_names,
-            ["handedness", "palm_score", "landmark_score", "z_source"],
+            ["handedness", "palm_score", "landmark_score", "z_source", "roi_size"],
         )
+        self.assertAlmostEqual(detection.scalar_values[4], 0.5)
         publisher.publish.assert_called_once_with(message)
         node.pipeline_manager.record_packet.assert_called_once_with(
             "hand_tracking_fast"

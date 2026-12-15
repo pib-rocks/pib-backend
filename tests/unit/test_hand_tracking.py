@@ -515,8 +515,32 @@ def test_fast_result_maps_the_letterboxed_square_onto_the_published_frame():
     assert detection.landmark_score == pytest.approx(0.91)
     assert detection.palm_score == pytest.approx(0.8)
     assert detection.handedness == pytest.approx(0.2)
+    assert detection.roi_size == pytest.approx(0.5)
     assert detection.x_min <= 640 < detection.x_max
     assert detection.y_min <= 360 <= detection.y_max
+
+
+def test_fast_result_feeds_pib_sdk_hand_imitation_mapper():
+    pib_hand_imitation = pytest.importorskip("pib_sdk.features.hand_imitation")
+    import marshal
+
+    hands = parse_fast_script_result(marshal.dumps(_fast_payload(rect_size=[0.28])))
+    detection = map_fast_hand(hands[0], 1280, 720, 256, 144)
+    assert detection.roi_size == pytest.approx(0.28)
+
+    mapper = pib_hand_imitation.HandImitationMapper()
+    targets = mapper.map_hand(
+        detection.keypoint_x,
+        detection.keypoint_y,
+        detection.keypoint_z,
+        side="right",
+        frame_width=1280.0,
+        roi_size=detection.roi_size,
+    )
+    assert set(targets) == set(pib_hand_imitation.hand_joint_keys("right"))
+    for key, rad in targets.items():
+        low, high = mapper.joint_limits[key]
+        assert low <= rad <= high
 
 
 def test_fast_result_drops_a_landmark_below_the_score_gate():
