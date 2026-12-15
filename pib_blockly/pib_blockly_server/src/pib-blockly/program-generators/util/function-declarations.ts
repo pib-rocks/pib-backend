@@ -52,31 +52,28 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(percent: int) -> None:
 
 // motor
 
-/** ROS GetJointPosition and pose HTTP APIs store angles as centidegrees; Blockly uses degrees. */
-export const CENTIDEGREES_TO_DEGREES_FUNCTION = (
-  generator: typeof pythonGenerator,
-) => `
-def ${generator.FUNCTION_NAME_PLACEHOLDER_}(position_centidegrees: int) -> float:
-    return position_centidegrees / 100.0
-`;
-
+/**
+ * Current joint position in native joint degrees.
+ *
+ * Reads `/joint_states` through :class:`pib_sdk.telemetry.Telemetry`, which reports
+ * native joint angles - the same space `apply_joint_trajectory` commands. The ROS
+ * `GetJointPosition` service reports legacy motor centidegrees and must not be mixed
+ * into a native joint-space command.
+ */
 export const GET_JOINT_POSITION_FUNCTION = (
   generator: typeof pythonGenerator,
 ) => `
 def ${generator.FUNCTION_NAME_PLACEHOLDER_}(motor_name: str) -> float:
 
-    request = GetJointPosition.Request()
-    request.joint_name = motor_name
-
-    future = get_joint_position_client.call_async(request)
-    rclpy.spin_until_future_complete(node, future)
-
-    response: GetJointPosition.Response = future.result()
-    if response.successful:
-        return centidegrees_to_degrees(response.position)
-    else:
-        logging.error(f"getting position of '{motor_name}' failed.")
-        return 0.0
+    rosbridge_host = os.getenv("ROSBRIDGE_HOST", "rosbridge-ws")
+    for host in (rosbridge_host, "localhost"):
+        try:
+            with Telemetry(host=host, port=9090) as telemetry:
+                return float(telemetry.get_position_deg(motor_name))
+        except Exception:
+            continue
+    logging.error(f"getting position of '{motor_name}' failed.")
+    return 0.0
 `;
 
 export const SET_HAND_POSITION_XYZ_FUNCTION = (
@@ -291,30 +288,30 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(poseId: str) -> None:
     logging.info(f"moving to pose..")
 
     try:
-        successful, motor_positions = pose_client.get_motor_positions_of_pose(
-                poseId
-            )
+        pose = get_pose(pose_backend, pose_id=poseId)
     except Exception as exc:
         logging.warning(f"pose {poseId} is not available ({exc}); skipping")
         return
-    if not successful:
-        logging.error(f"getting motor-positions of pose failed.")
-        return
 
-    names = []
-    centidegrees = []
-    for motor_position in motor_positions["motorPositions"]:
-        names.append(motor_position["motorName"])
-        centidegrees.append(float(motor_position["position"]))
+    # A pose carries native joint angles in radians (Pose.joint_angles_rad), the same
+    # joint space apply_joint_trajectory commands - no legacy motor centidegrees are
+    # mixed in. send_timed_trajectory_rad has no +-90 degree cap, so a pose whose
+    # shoulder (0..180 deg) or elbow (0..135 deg) travels beyond that still plays.
+    names = list(pose.joint_angles_rad.keys())
+    radians = [float(pose.joint_angles_rad[n]) for n in names]
     if not names:
         return
 
-    # send_timed_trajectory takes centidegrees and converts without the +-90 degree cap,
-    # so a pose whose finger servos travel beyond +-90 degrees still plays. writer.move()
-    # would raise "position_deg must be between -90 and 90" for such a pose.
     rosbridge_host = os.getenv("ROSBRIDGE_HOST", "rosbridge-ws")
-    with pib_sdk.Write(host=rosbridge_host, port=9090) as writer:
-        writer.send_timed_trajectory(names, [(centidegrees, 1.0)])
+    for host in (rosbridge_host, "localhost"):
+        try:
+            with pib_sdk.Write(host=host, port=9090) as writer:
+                writer.send_timed_trajectory_rad(names, [(radians, 1.0)])
+            return
+        except Exception:
+            if host == "localhost":
+                raise
+            continue
 `;
 
 export const SAVE_CURRENT_POSE_FUNCTION = (
@@ -358,20 +355,23 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(sequence) -> None:
     joint_names = []
     seen = set()
     for pose, _leg_seconds in resolved_poses:
-        for motor_name in pose.motor_angles_deg:
+        for motor_name in pose.joint_angles_rad:
             if motor_name not in seen:
                 seen.add(motor_name)
                 joint_names.append(motor_name)
     if not joint_names:
         return
 
+    # Poses carry native joint radians (Pose.joint_angles_rad); waypoints are computed in
+    # native joint degrees, the same space apply_joint_trajectory commands. Native joints
+    # span 0..180 deg (shoulders) and 0..135 deg (elbows), so nothing may be clamped to
+    # +-90 deg here.
     filled = []
     previous = {}
     for pose, _leg_seconds in resolved_poses:
         current = dict(previous)
-        for k, v in pose.motor_angles_deg.items():
-            limit = 180.0 if ("stretch" in k or "opposition" in k) else 90.0
-            current[k] = min(limit, max(-limit, float(v)))
+        for k, v in pose.joint_angles_rad.items():
+            current[k] = math.degrees(float(v))
         filled.append(current)
         previous = current
 
@@ -388,37 +388,13 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(sequence) -> None:
     for host in (rosbridge_host, "localhost"):
         try:
             with Telemetry(host=host, port=9090) as telemetry:
-                batch_loaded = False
-                try:
-                    import roslibpy as _roslibpy
-                    _srv = _roslibpy.Service(
-                        telemetry.ros,
-                        "/get_all_joint_positions",
-                        "datatypes/srv/GetAllJointPositions",
-                    )
-                    _resp = _srv.call(
-                        _roslibpy.ServiceRequest({"joint_names": joint_names}),
-                        timeout=3.0,
-                    )
-                    for _res, _pos_cdeg in zip(
-                        _resp.get("results", []), _resp.get("positions", [])
-                    ):
-                        if _res.get("successful"):
-                            _m = _res["motor_name"]
-                            _lim = 180.0 if ("stretch" in _m or "opposition" in _m) else 90.0
-                            initial_angles[_m] = min(_lim, max(-_lim, float(_pos_cdeg) / 100.0))
-                            batch_loaded = True
-                except Exception:
-                    batch_loaded = False
-                if batch_loaded:
-                    live_initial_loaded = True
-                else:
-                    live_joints = telemetry.get_positions_deg(joint_names)
-                    for motor_name, angle_deg in (live_joints or {}).items():
-                        if angle_deg is not None:
-                            limit = 180.0 if ("stretch" in motor_name or "opposition" in motor_name) else 90.0
-                            initial_angles[motor_name] = min(limit, max(-limit, float(angle_deg)))
-                            live_initial_loaded = True
+                # /joint_states reports native joint degrees; no centidegree service and
+                # no +-90 deg clamp is involved.
+                live_joints = telemetry.get_positions_deg(joint_names)
+                for motor_name, angle_deg in (live_joints or {}).items():
+                    if angle_deg is not None:
+                        initial_angles[motor_name] = float(angle_deg)
+                        live_initial_loaded = True
                 break
         except Exception:
             continue
@@ -440,36 +416,36 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(sequence) -> None:
     else:
         joint_names = [joint_names[0]]
 
-    prev_cdeg = [float(round(initial_angles[motor_name] * 100.0)) for motor_name in joint_names]
-    waypoints = [(prev_cdeg, 0.0)]
+    prev_deg = [float(initial_angles[motor_name]) for motor_name in joint_names]
+    waypoints = [(prev_deg, 0.0)]
     waypoint_schedule = []
     time_from_start = 0.0
     total_steps = len(resolved_poses)
     for step_idx, ((pose, leg_seconds), angle_map) in enumerate(zip(resolved_poses, filled)):
         pose_label = getattr(pose, "name", None) or getattr(pose, "pose_id", None) or f"step-{step_idx + 1}"
-        target_cdeg = [float(round(angle_map[motor_name] * 100.0)) for motor_name in joint_names]
-        max_delta = max((abs(p_to - p_from) for p_from, p_to in zip(prev_cdeg, target_cdeg)), default=0.0)
-        if live_initial_loaded and step_idx == 0 and max_delta < 200.0:
-            waypoints[0] = (target_cdeg, 0.0)
-            prev_cdeg = target_cdeg
+        target_deg = [float(angle_map[motor_name]) for motor_name in joint_names]
+        max_delta = max((abs(p_to - p_from) for p_from, p_to in zip(prev_deg, target_deg)), default=0.0)
+        if live_initial_loaded and step_idx == 0 and max_delta < 2.0:
+            waypoints[0] = (target_deg, 0.0)
+            prev_deg = target_deg
             logging.info(
                 f"play_pose_sequence: waypoint 1/{total_steps} ({pose_label}) "
-                f"already within {max_delta:.0f} cdeg of live position; starting at t=0.00s"
+                f"already within {max_delta:.0f} deg of live position; starting at t=0.00s"
             )
             continue
         min_phys_sec = 0.0
-        for motor_name, p_from, p_to in zip(joint_names, prev_cdeg, target_cdeg):
+        for motor_name, p_from, p_to in zip(joint_names, prev_deg, target_deg):
             delta = abs(p_to - p_from)
-            cap = 22000.0 if ("stretch" in motor_name or "opposition" in motor_name) else 10000.0
+            cap = 220.0 if ("stretch" in motor_name or "opposition" in motor_name) else 100.0
             min_phys_sec = max(min_phys_sec, delta / cap)
         eff_seconds = max(leg_seconds, min_phys_sec)
         time_from_start = round(time_from_start + eff_seconds, 4)
-        waypoints.append((target_cdeg, time_from_start))
+        waypoints.append((target_deg, time_from_start))
         waypoint_schedule.append((step_idx + 1, pose_label, time_from_start))
-        prev_cdeg = target_cdeg
+        prev_deg = target_deg
 
     if len(waypoints) < 2:
-        waypoints.append((prev_cdeg, 0.05))
+        waypoints.append((prev_deg, 0.05))
         time_from_start = 0.05
 
     logging.info(
@@ -480,8 +456,8 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(sequence) -> None:
     for host in (rosbridge_host, "localhost"):
         try:
             with pib_sdk.Write(host=host, port=9090) as writer:
-                if hasattr(writer, "send_timed_trajectory"):
-                    writer.send_timed_trajectory(joint_names, waypoints)
+                if hasattr(writer, "send_timed_trajectory_deg"):
+                    writer.send_timed_trajectory_deg(joint_names, waypoints)
                 else:
                     play_pose_sequence_timed(writer, pose_backend, steps)
                 break

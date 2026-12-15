@@ -69,7 +69,7 @@ describe("moveToPoseGenerator", () => {
     expect(defs).toContain("continue");
   });
 
-  it("generates apply_pose call with pose UUID and drives the pose in centi-degrees (no +-90 cap)", () => {
+  it("generates apply_pose call with pose UUID and drives native joint radians from the pose", () => {
     const poseId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
     const block = {
       getFieldValue: (field: string) => {
@@ -83,13 +83,29 @@ describe("moveToPoseGenerator", () => {
 
     expect(code).toBe(`apply_pose("${poseId}")\n`);
     const defs = Object.values(generator.definitions_).join("\n");
-    expect(defs).toContain("from pib_api_client import pose_client");
+    // A pose now carries native joint radians (Pose.joint_angles_rad) from the pib-sdk
+    // poses feature - not legacy motor centidegrees from pose_client.
+    expect(defs).toContain(
+      "from pib_sdk.features.poses import save_current_pose, list_poses, get_pose",
+    );
+    expect(defs).toContain("pose = get_pose(pose_backend, pose_id=poseId)");
+    expect(defs).toContain("names = list(pose.joint_angles_rad.keys())");
+    expect(defs).toContain(
+      "radians = [float(pose.joint_angles_rad[n]) for n in names]",
+    );
     expect(defs).toContain("import pib_sdk");
-    expect(defs).toContain("centidegrees.append(float(motor_position[\"position\"]))");
-    expect(defs).toContain("with pib_sdk.Write(host=rosbridge_host, port=9090) as writer:");
-    expect(defs).toContain("writer.send_timed_trajectory(names, [(centidegrees, 1.0)])");
-    // A finger servo legitimately travels past +-90 degrees; move() would refuse it.
+    expect(defs).toContain(
+      'with pib_sdk.Write(host=host, port=9090) as writer:',
+    );
+    expect(defs).toContain(
+      "writer.send_timed_trajectory_rad(names, [(radians, 1.0)])",
+    );
+    // A shoulder (0..180 deg) legitimately travels past +-90 degrees; move() would refuse it.
     expect(defs).not.toContain("writer.move(*args)");
+    expect(defs).not.toContain("pose_client.get_motor_positions_of_pose");
+    expect(defs).not.toContain("motorPositions");
+    expect(defs).not.toContain("centidegrees.append");
+    expect(defs).not.toContain("send_timed_trajectory(names");
   });
 
     it("registers move_to_pose without polluting Blockly.Blocks with init or getPoses", () => {
@@ -168,11 +184,11 @@ describe("pose SDK generators", () => {
     ]);
   });
 
-  it("generates the named pose joints map expression", () => {
+  it("generates the named pose joints map expression in native degrees", () => {
     const generator = createMockGenerator();
     expect(get_pose_joints(blockWithName("wave"), generator)).toEqual([
-      "get_pose(pose_backend, name='wave').motor_angles_deg",
-      Order.MEMBER,
+      "{k: math.degrees(v) for k, v in get_pose(pose_backend, name='wave').joint_angles_rad.items()}",
+      Order.ATOMIC,
     ]);
   });
 
@@ -247,14 +263,20 @@ describe("play_pose_sequence generator", () => {
       const defs = Object.values(generator.definitions_).join("\n");
       expect(defs).toContain("from pib_sdk.telemetry import Telemetry");
       expect(defs).toContain("import time");
+      expect(defs).toContain("import math");
       expect(defs).toContain("pose = get_pose(pose_backend, pose_id=identifier)");
       expect(defs).toContain("pose = get_pose(pose_backend, name=identifier)");
       expect(defs).toContain("live_joints = telemetry.get_positions_deg(joint_names)");
-      expect(defs).toContain("writer.send_timed_trajectory(joint_names, waypoints)");
+      expect(defs).toContain("writer.send_timed_trajectory_deg(joint_names, waypoints)");
       expect(defs).toContain("import sys");
       expect(defs).toContain("import logging");
       expect(defs).toContain("live_initial_loaded");
       expect(defs).toContain("play_pose_sequence: reached waypoint");
+      // Native joint radians only - legacy motor centidegrees are gone.
+      expect(defs).toContain("pose.joint_angles_rad");
+      expect(defs).not.toContain("motor_angles_deg");
+      expect(defs).not.toContain("/get_all_joint_positions");
+      expect(defs).not.toContain("send_timed_trajectory(joint_names");
     } finally {
       workspace.dispose();
       Blockly.Events.enable();
@@ -268,7 +290,7 @@ describe("play_pose_sequence generator", () => {
     const defs = Object.values(generator.definitions_).join("\n");
 
     const script = `
-import logging, os, sys, time, types
+import logging, math, os, sys, time, types
 
 records = []
 class _Capture(logging.Handler):
@@ -278,15 +300,39 @@ class _Capture(logging.Handler):
 logging.getLogger().setLevel(logging.INFO)
 logging.getLogger().addHandler(_Capture())
 
+def _close(actual, expected, tolerance=0.01):
+    return abs(actual - expected) <= tolerance
+
+# A pose carries native joint radians (Pose.joint_angles_rad), the joint space
+# apply_joint_trajectory commands. Native shoulders span 0..180 deg and elbows
+# 0..135 deg, so 2.61799 rad (150 deg) and 2.0944 rad (120 deg) must survive
+# unclipped - the legacy +-90 deg cap would have destroyed them.
+SHOULDER_150 = 2.6179938779914944
+ELBOW_120 = 2.0943951023931953
+
 class _Pose:
-    def __init__(self, name, angles):
+    def __init__(self, name, angles_rad):
         self.name = name
         self.pose_id = name
-        self.motor_angles_deg = angles
+        self.joint_angles_rad = angles_rad
 
 poses = {
-    "pose_a": _Pose("pose_a", {"turn_head_motor": 10.0}),
-    "pose_b": _Pose("pose_b", {"turn_head_motor": 25.0}),
+    "pose_a": _Pose(
+        "pose_a",
+        {
+            "turn_head_motor": math.radians(10.0),
+            "shoulder_vertical_left": SHOULDER_150,
+            "elbow_left": ELBOW_120,
+        },
+    ),
+    "pose_b": _Pose(
+        "pose_b",
+        {
+            "turn_head_motor": math.radians(25.0),
+            "shoulder_vertical_left": 2.0,
+            "elbow_left": 1.5,
+        },
+    ),
 }
 def _get_pose(_backend, pose_id=None, name=None):
     key = pose_id or name
@@ -303,8 +349,14 @@ class _FailingTelemetry:
 class _Writer:
     def __enter__(self): return self
     def __exit__(self, *a): return False
-    def send_timed_trajectory(self, names, waypoints):
+    def send_timed_trajectory_deg(self, names, waypoints):
         sent.append((list(names), list(waypoints)))
+    def send_timed_trajectory(self, names, waypoints):
+        raise AssertionError("legacy centidegree send_timed_trajectory must not be used")
+
+# The legacy batch snapshot service only ever reported motor centidegrees.
+def _forbidden_service(*_a, **_kw):
+    raise AssertionError("/get_all_joint_positions must not be called any more")
 
 # Register stub pib_sdk package so generated imports execute cleanly without ROS.
 mod_sdk = types.ModuleType("pib_sdk")
@@ -319,12 +371,16 @@ mod_poses.get_pose = _get_pose
 mod_poses.play_pose_sequence_timed = lambda *a, **kw: None
 mod_telemetry = types.ModuleType("pib_sdk.telemetry")
 mod_telemetry.Telemetry = _FailingTelemetry
+mod_roslibpy = types.ModuleType("roslibpy")
+mod_roslibpy.Service = _forbidden_service
+mod_roslibpy.ServiceRequest = _forbidden_service
 
 sys.modules["pib_sdk"] = mod_sdk
 sys.modules["pib_sdk.backend"] = mod_backend
 sys.modules["pib_sdk.features"] = mod_features
 sys.modules["pib_sdk.features.poses"] = mod_poses
 sys.modules["pib_sdk.telemetry"] = mod_telemetry
+sys.modules["roslibpy"] = mod_roslibpy
 
 ${defs}
 
@@ -334,17 +390,23 @@ time.sleep = lambda _s: None
 _pib_play_pose_sequence_timed([("pose_a", 0.5), ("pose_b", 0.5)])
 assert len(sent) == 1, sent
 names, wps = sent[0]
-assert names == ["turn_head_motor"], names
+assert names == ["turn_head_motor", "shoulder_vertical_left", "elbow_left"], names
 # Must NOT skip pose_a: t=0.0 at pose_a, t=0.5 at pose_a (held/driven), t=1.0 at pose_b
 assert len(wps) == 3, wps
-assert wps[1][0] == [1000.0] and wps[1][1] == 0.5, wps
-assert wps[2][0] == [2500.0] and wps[2][1] == 1.0, wps
+# Native joint degrees go out - never centidegrees.
+assert _close(wps[1][0][0], 10.0) and wps[1][1] == 0.5, wps
+assert _close(wps[1][0][1], 150.0), wps
+assert _close(wps[1][0][2], 120.0), wps
+assert _close(wps[2][0][0], 25.0) and wps[2][1] == 1.0, wps
+assert _close(wps[2][0][1], math.degrees(2.0)), wps
+assert _close(wps[2][0][2], math.degrees(1.5)), wps
 msgs = [m for _, m in records]
 assert any("live initial joint positions unavailable" in m for m in msgs), msgs
 assert any("reached waypoint 1/2 (pose_a)" in m for m in msgs), msgs
 assert any("reached waypoint 2/2 (pose_b)" in m for m in msgs), msgs
+assert any("scheduled 2 waypoint(s)" in m for m in msgs), msgs
 
-# Also verify live-initial path: when robot is ALREADY at pose_a (10.0 deg), waypoint 1 starts at t=0.00s
+# Also verify live-initial path: when robot is ALREADY at pose_a, waypoint 1 starts at t=0.00s
 records.clear()
 sent.clear()
 class _LiveTelemetryAtPoseA:
@@ -353,17 +415,27 @@ class _LiveTelemetryAtPoseA:
     def __enter__(self): return self
     def __exit__(self, *a): return False
     def get_positions_deg(self, _names):
-        return {"turn_head_motor": 10.0}
+        # /joint_states reports native joint degrees; a 150 deg shoulder is in range.
+        return {
+            "turn_head_motor": 10.0,
+            "shoulder_vertical_left": 150.0,
+            "elbow_left": 120.0,
+        }
 
 Telemetry = _LiveTelemetryAtPoseA
 _pib_play_pose_sequence_timed([("pose_a", 0.5), ("pose_b", 0.5)])
 assert len(sent) == 1, sent
 names2, wps2 = sent[0]
+assert names2 == ["turn_head_motor", "shoulder_vertical_left", "elbow_left"], names2
 assert len(wps2) == 2, wps2
-assert wps2[0][0] == [1000.0] and wps2[0][1] == 0.0, wps2
-assert wps2[1][0] == [2500.0] and wps2[1][1] == 0.5, wps2
+assert _close(wps2[0][0][0], 10.0) and wps2[0][1] == 0.0, wps2
+# The live 150 deg shoulder must not be clamped to 90 deg.
+assert _close(wps2[0][0][1], 150.0), wps2
+assert _close(wps2[0][0][2], 120.0), wps2
+assert _close(wps2[1][0][0], 25.0) and wps2[1][1] == 0.5, wps2
+assert _close(wps2[1][0][1], math.degrees(2.0)), wps2
 msgs2 = [m for _, m in records]
-assert any("already within 0 cdeg of live position" in m for m in msgs2), msgs2
+assert any("already within 0 deg of live position" in m for m in msgs2), msgs2
 assert any("reached waypoint 2/2 (pose_b)" in m for m in msgs2), msgs2
 print("OK")
 `;

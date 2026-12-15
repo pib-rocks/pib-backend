@@ -1,11 +1,10 @@
 import {Block} from "blockly/core/block";
 import {Order, pythonGenerator} from "blockly/python";
-import {CONFIGURE_LOGGING, IMPORT_GET_JOINT_POSITION, IMPORT_LOGGING, IMPORT_OS, IMPORT_PIB_SDK, IMPORT_PIB_SDK_IK, IMPORT_PIB_SDK_REP103, IMPORT_PIB_SDK_TELEMETRY, IMPORT_RCLPY, IMPORT_SYS, INIT_GET_JOINT_POSITION_CLIENT, INIT_ROS, addDefinitions} from "./util/definitions";
+import {CONFIGURE_LOGGING, IMPORT_LOGGING, IMPORT_OS, IMPORT_PIB_SDK, IMPORT_PIB_SDK_IK, IMPORT_PIB_SDK_REP103, IMPORT_PIB_SDK_TELEMETRY, IMPORT_RCLPY, IMPORT_SYS, INIT_ROS, addDefinitions} from "./util/definitions";
 import {motorOptionToSdkName} from "../program-blocks/motor-motor-options";
 import {
     APPLY_JOINT_TRAJECTORY_FUNCTION,
     GET_HAND_POSITION_REP103_FUNCTION,
-    CENTIDEGREES_TO_DEGREES_FUNCTION,
     GET_JOINT_POSITION_FUNCTION,
     GET_MOTOR_CURRENT_MA_FUNCTION,
     MOVE_MOTORS_FUNCTION,
@@ -56,13 +55,8 @@ export function move_motor(block: Block, generator: typeof pythonGenerator) {
 
     if (modeInput == "RELATIVE") {
         addDefinitions(generator, {
-            IMPORT_GET_JOINT_POSITION,
-            INIT_GET_JOINT_POSITION_CLIENT,
+            IMPORT_PIB_SDK_TELEMETRY,
         });
-        generator.provideFunction_(
-            "centidegrees_to_degrees",
-            CENTIDEGREES_TO_DEGREES_FUNCTION(generator),
-        );
     }
 
     // declare the 'apply_joint_trajectory'-function
