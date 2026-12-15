@@ -647,11 +647,87 @@ _imitate_hands_state = {
     "seq": 0,
     "last_seq": -1,
     "future": None,
-    "last_cdeg": {},
+    "pending_rad": None,
+    "pending_no_hand": False,
+    "last_rad": {},
     "no_hand_sent": False,
+    "last_reject_log": 0.0,
 }
 
 def ${generator.FUNCTION_NAME_PLACEHOLDER_}(side: str = "both", parts: str = "all") -> None:
+    # /apply_joint_trajectory speaks native joint radians validated atomically per
+    # joint against the joint-space operational limits from the joint table
+    # (motor_control.apply_joint_trajectory), so every target below is a native
+    # joint angle - no legacy zero-centered motor centidegrees are emitted.
+    _JOINT_LIMITS_RAD = {
+        "shoulder_vertical_left": (0.0, 3.14159),
+        "shoulder_vertical_right": (0.0, 3.14159),
+        "shoulder_horizontal_left": (0.0, 3.14159),
+        "shoulder_horizontal_right": (0.0, 3.14159),
+        "elbow_left": (0.0, 2.35619),
+        "elbow_right": (0.0, 2.35619),
+        "upper_arm_left_rotation": (-1.5708, 1.5708),
+        "upper_arm_right_rotation": (-1.5708, 1.5708),
+        "lower_arm_left_rotation": (-1.5708, 1.5708),
+        "lower_arm_right_rotation": (-1.5708, 1.5708),
+        "index_left_stretch": (0.0, 1.5708),
+        "index_right_stretch": (0.0, 1.5708),
+        "middle_left_stretch": (0.0, 1.5708),
+        "middle_right_stretch": (0.0, 1.5708),
+        "ring_left_stretch": (0.0, 1.5708),
+        "ring_right_stretch": (0.0, 1.5708),
+        "pinky_left_stretch": (0.0, 1.5708),
+        "pinky_right_stretch": (0.0, 1.5708),
+        "thumb_left_opposition": (0.0, 2.0944),
+        "thumb_right_opposition": (0.0, 2.0944),
+    }
+    cdeg_to_rad = math.pi / 18000.0
+
+    def _settle_pending() -> None:
+        # Only a response the service accepted may move the deadband baseline, or a
+        # rejected trajectory would be remembered as reached and never retried.
+        future = _imitate_hands_state["future"]
+        if future is None or not future.done():
+            return
+        pending_rad = _imitate_hands_state["pending_rad"]
+        pending_no_hand = _imitate_hands_state["pending_no_hand"]
+        successful = False
+        detail = ""
+        try:
+            resp = future.result()
+            if resp is None:
+                detail = "no response"
+            else:
+                successful = bool(getattr(resp, "successful", True))
+                if not successful:
+                    failed = [
+                        f"{getattr(result, 'motor_name', '?')}"
+                        f"({getattr(result, 'error_code', 'unknown')}:"
+                        f"{getattr(result, 'detail', '')})"
+                        for result in (getattr(resp, "results", None) or [])
+                        if not getattr(result, "successful", False)
+                    ]
+                    detail = ", ".join(failed) or "rejected without results"
+        except Exception as exc:
+            successful = False
+            detail = f"{type(exc).__name__}: {exc}"
+        if successful:
+            if pending_rad:
+                _imitate_hands_state["last_rad"].update(pending_rad)
+            if pending_no_hand:
+                _imitate_hands_state["no_hand_sent"] = True
+        else:
+            now = time.monotonic()
+            if now - _imitate_hands_state["last_reject_log"] >= 2.0:
+                _imitate_hands_state["last_reject_log"] = now
+                logging.warning(
+                    "imitate_hands: joint trajectory rejected "
+                    f"({detail}); retrying the same targets next frame"
+                )
+        _imitate_hands_state["future"] = None
+        _imitate_hands_state["pending_rad"] = None
+        _imitate_hands_state["pending_no_hand"] = False
+
     if _imitate_hands_state["sub"] is None:
 
         def _on_hand_msg(msg):
@@ -687,6 +763,8 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(side: str = "both", parts: str = "al
     ):
         return
 
+    _settle_pending()
+
     _imitate_hands_state["last_seq"] = _imitate_hands_state["seq"]
     msg = _imitate_hands_state["msg"]
     fw = float(msg.frame_width or 1280.0)
@@ -707,10 +785,9 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(side: str = "both", parts: str = "al
                 return float(det.scalar_values[index])
         return 0.5
 
-    def _clamp_joint(name, val):
-        if name in ("elbow_left", "elbow_right"):
-            return max(-4500.0, min(9000.0, val))
-        return max(-9000.0, min(9000.0, val))
+    def _clamp_joint(name, val_rad):
+        low, high = _JOINT_LIMITS_RAD.get(name, (-math.pi, math.pi))
+        return max(low, min(high, val_rad))
 
     def _bend_angle(pts, i0, i1, i2, i3):
         v1 = (pts[i0][0] - pts[i1][0], pts[i0][1] - pts[i1][1], pts[i0][2] - pts[i1][2])
@@ -726,28 +803,30 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(side: str = "both", parts: str = "al
         return math.acos(cos_a)
 
     targets = {}
+    is_no_hand_send = False
 
     if len(valid_hands) == 0:
         if parts in ("all", "arms") and not _imitate_hands_state["no_hand_sent"]:
+            # Native arms-down rest pose (Startup/Resting in joint radians).
             rest_left = {
-                "shoulder_vertical_left": -7900.0,
+                "shoulder_vertical_left": 0.20,
+                "shoulder_horizontal_left": 0.17,
                 "upper_arm_left_rotation": 0.0,
-                "elbow_left": 0.0,
+                "elbow_left": 0.7854,
                 "lower_arm_left_rotation": 0.0,
-                "shoulder_horizontal_left": 9000.0,
             }
             rest_right = {
-                "shoulder_vertical_right": -7300.0,
+                "shoulder_vertical_right": 0.30,
+                "shoulder_horizontal_right": 0.17,
                 "upper_arm_right_rotation": 0.0,
-                "elbow_right": 500.0,
-                "lower_arm_right_rotation": -1100.0,
-                "shoulder_horizontal_right": 7500.0,
+                "elbow_right": 0.87,
+                "lower_arm_right_rotation": -0.19,
             }
             if side in ("both", "left"):
                 targets.update(rest_left)
             if side in ("both", "right"):
                 targets.update(rest_right)
-            _imitate_hands_state["no_hand_sent"] = True
+            is_no_hand_send = bool(targets)
     else:
         _imitate_hands_state["no_hand_sent"] = False
         for det in valid_hands:
@@ -777,45 +856,78 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(side: str = "both", parts: str = "al
                 if parts in ("all", "arms"):
                     sh_h = wx * 13.0 - 10000.0
                     sh_v = 5000.0 - wy * 13.0 - 2000.0
-                    targets["upper_arm_right_rotation"] = -0.5 * sh_h
-                    targets["shoulder_vertical_right"] = 0.5 * sh_v - 1000.0
-                    targets["lower_arm_right_rotation"] = 7400.0
-                    targets["elbow_right"] = 3700.0
-                if parts in ("all", "fingers"):
-                    targets["thumb_right_opposition"] = -3.0 * (
-                        a_thumb * 5000.0 - 9000.0
+                    targets["upper_arm_right_rotation"] = (
+                        -0.5 * sh_h
+                    ) * cdeg_to_rad
+                    targets["shoulder_vertical_right"] = (
+                        math.pi / 2.0 + (0.5 * sh_v - 1000.0) * cdeg_to_rad
                     )
-                    targets["index_right_stretch"] = -(a_idx * 5000.0 - 6000.0)
-                    targets["middle_right_stretch"] = -(a_mid * 5000.0 - 9000.0)
-                    targets["ring_right_stretch"] = -(a_rng * 5000.0 - 9000.0)
-                    targets["pinky_right_stretch"] = -(a_ltl * 5000.0 - 9000.0)
+                    targets["lower_arm_right_rotation"] = 7400.0 * cdeg_to_rad
+                    targets["elbow_right"] = math.pi / 4.0 + 3700.0 * cdeg_to_rad
+                if parts in ("all", "fingers"):
+                    targets["thumb_right_opposition"] = (
+                        math.pi / 3.0
+                        + (-3.0 * (a_thumb * 5000.0 - 9000.0)) * cdeg_to_rad / 1.5
+                    )
+                    targets["index_right_stretch"] = (
+                        math.pi / 4.0
+                        + (-(a_idx * 5000.0 - 6000.0)) * cdeg_to_rad / 2.0
+                    )
+                    targets["middle_right_stretch"] = (
+                        math.pi / 4.0
+                        + (-(a_mid * 5000.0 - 9000.0)) * cdeg_to_rad / 2.0
+                    )
+                    targets["ring_right_stretch"] = (
+                        math.pi / 4.0
+                        + (-(a_rng * 5000.0 - 9000.0)) * cdeg_to_rad / 2.0
+                    )
+                    targets["pinky_right_stretch"] = (
+                        math.pi / 4.0
+                        + (-(a_ltl * 5000.0 - 9000.0)) * cdeg_to_rad / 2.0
+                    )
             else:
                 if parts in ("all", "arms"):
                     sh_h = wx * 13.0 - 4000.0
                     sh_v = wy * 13.0 - 4000.0
-                    targets["upper_arm_left_rotation"] = 0.5 * sh_h
-                    targets["shoulder_vertical_left"] = -0.5 * sh_v - 1000.0
-                    targets["elbow_left"] = 2500.0
-                    targets["lower_arm_left_rotation"] = 9000.0
-                if parts in ("all", "fingers"):
-                    targets["thumb_left_opposition"] = -3.0 * (
-                        a_thumb * 5000.0 - 9000.0
+                    targets["upper_arm_left_rotation"] = (
+                        0.5 * sh_h
+                    ) * cdeg_to_rad
+                    targets["shoulder_vertical_left"] = (
+                        math.pi / 2.0 + (-0.5 * sh_v - 1000.0) * cdeg_to_rad
                     )
-                    targets["index_left_stretch"] = -(a_idx * 5000.0 - 9000.0)
-                    targets["middle_left_stretch"] = -(a_mid * 5000.0 - 9000.0)
-                    targets["ring_left_stretch"] = -(a_rng * 5000.0 - 6000.0)
-                    targets["pinky_left_stretch"] = -(a_ltl * 5000.0 - 6000.0)
+                    targets["elbow_left"] = math.pi / 4.0 + 2500.0 * cdeg_to_rad
+                    targets["lower_arm_left_rotation"] = 9000.0 * cdeg_to_rad
+                if parts in ("all", "fingers"):
+                    targets["thumb_left_opposition"] = (
+                        math.pi / 3.0
+                        + (-3.0 * (a_thumb * 5000.0 - 9000.0)) * cdeg_to_rad / 1.5
+                    )
+                    targets["index_left_stretch"] = (
+                        math.pi / 4.0
+                        + (-(a_idx * 5000.0 - 9000.0)) * cdeg_to_rad / 2.0
+                    )
+                    targets["middle_left_stretch"] = (
+                        math.pi / 4.0
+                        + (-(a_mid * 5000.0 - 9000.0)) * cdeg_to_rad / 2.0
+                    )
+                    targets["ring_left_stretch"] = (
+                        math.pi / 4.0
+                        + (-(a_rng * 5000.0 - 6000.0)) * cdeg_to_rad / 2.0
+                    )
+                    targets["pinky_left_stretch"] = (
+                        math.pi / 4.0
+                        + (-(a_ltl * 5000.0 - 6000.0)) * cdeg_to_rad / 2.0
+                    )
 
     clamped = {name: _clamp_joint(name, val) for name, val in targets.items()}
-    deadband = 150.0
+    deadband = 150.0 * cdeg_to_rad
     names = []
-    cdegs = []
-    for name, cdeg in clamped.items():
-        last = _imitate_hands_state["last_cdeg"].get(name)
-        if last is None or abs(cdeg - last) >= deadband:
+    rads = []
+    for name, rad in clamped.items():
+        last = _imitate_hands_state["last_rad"].get(name)
+        if last is None or abs(rad - last) >= deadband:
             names.append(name)
-            cdegs.append(cdeg)
-            _imitate_hands_state["last_cdeg"][name] = cdeg
+            rads.append(rad)
 
     if not names:
         return
@@ -824,10 +936,16 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(side: str = "both", parts: str = "al
     jt = JointTrajectory()
     jt.joint_names = names
     point = JointTrajectoryPoint()
-    point.positions = [cdeg * math.pi / 18000.0 for cdeg in cdegs]
+    point.positions = rads
     jt.points = [point]
     request.joint_trajectory = jt
+    _imitate_hands_state["pending_rad"] = dict(zip(names, rads))
+    _imitate_hands_state["pending_no_hand"] = is_no_hand_send
     _imitate_hands_state["future"] = apply_joint_trajectory_client.call_async(request)
+    if _imitate_hands_state["future"] is not None and _imitate_hands_state[
+        "future"
+    ].done():
+        _settle_pending()
 `;
 
 // set-solid-state-relay
