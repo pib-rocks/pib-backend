@@ -609,6 +609,15 @@ export const GET_EMOTION_DETECTIONS_FUNCTION = (
     "no emotion detections received",
   );
 
+export const GET_FACE_RECOGNITION_DETECTIONS_FUNCTION = (
+  generator: typeof pythonGenerator,
+) =>
+  latestDetectionsFunction(
+    generator,
+    "/detections/face_recognition_crop",
+    "no face recognition detections received",
+  );
+
 export const GET_HEAD_POSE_DETECTIONS_FUNCTION = (
   generator: typeof pythonGenerator,
 ) =>

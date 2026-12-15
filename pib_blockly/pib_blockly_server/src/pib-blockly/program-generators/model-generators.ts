@@ -7,6 +7,7 @@ import {
     GET_OBJECT_DETECTIONS_FUNCTION,
     GET_QR_DETECTIONS_FUNCTION,
     GET_EMOTION_DETECTIONS_FUNCTION,
+    GET_FACE_RECOGNITION_DETECTIONS_FUNCTION,
     GET_HEAD_POSE_DETECTIONS_FUNCTION,
     IMITATE_HANDS_FUNCTION,
     START_MODEL_FUNCTION,
@@ -101,6 +102,11 @@ export const get_qr_detections = latestDetectionsReporter(
 export const get_emotion_detections = latestDetectionsReporter(
     "get_emotion_detections",
     GET_EMOTION_DETECTIONS_FUNCTION,
+);
+
+export const get_face_recognition_detections = latestDetectionsReporter(
+    "get_face_recognition_detections",
+    GET_FACE_RECOGNITION_DETECTIONS_FUNCTION,
 );
 
 export const get_head_pose_detections = latestDetectionsReporter(
