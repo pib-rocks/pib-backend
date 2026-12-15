@@ -117,8 +117,8 @@ describe("pose generators", () => {
             getFieldValue: () => "wave'1",
         } as unknown as Block;
         expect(get_pose_joints(nameBlock, generator)).toEqual([
-            String.raw`get_pose(pose_backend, name='wave\'1').motor_angles_deg`,
-            Order.MEMBER,
+            String.raw`{k: math.degrees(v) for k, v in get_pose(pose_backend, name='wave\'1').joint_angles_rad.items()}`,
+            Order.ATOMIC,
         ]);
         expect(has_pose(nameBlock, generator)).toEqual([
             String.raw`any(pose.name == 'wave\'1' for pose in list_poses(pose_backend))`,

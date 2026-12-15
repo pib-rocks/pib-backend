@@ -2,6 +2,7 @@ from typing import Iterable, Mapping, Sequence, Tuple
 import math
 import os
 import time
+from dataclasses import dataclass
 from queue import SimpleQueue
 import rclpy
 from datatypes.msg import MotorResult, MotorSettings, SolidStateRelayState
@@ -44,15 +45,19 @@ from pib_motors.bus_writer import (
     shutdown_all_bus_writers,
 )
 from pib_motors.units import centideg_to_rad, rad_to_centideg
+from pib_motors.joint_table import (
+    JointTable,
+    JointTableError,
+    OperationalLimitError,
+    UnverifiedJointError,
+    load_joint_table,
+)
 from motors.motor_settings_merge import (
     copy_dto_into_motor_settings,
     merge_partial_settings,
     unknown_apply_fields,
 )
-from pib_motors.joint_state_sweep import (
-    fill_joint_state,
-    sweep_feetech_joint_positions,
-)
+from pib_motors.joint_state_sweep import sweep_feetech_joint_positions
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Header
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
@@ -106,7 +111,12 @@ def joint_trajectory_radians_to_centidegrees(
     jt: JointTrajectory,
     name_to_motors: Mapping[str, Sequence[Motor]],
 ) -> JointTrajectory:
-    """Validate ROS radians and return a trajectory for internal centidegree control."""
+    """Validate ROS radians and return a trajectory for internal centidegree control.
+
+    Legacy 1:1 conversion for callers without a joint table. The node itself
+    converts through ``JointTable.joint_to_motor_centideg`` instead, so a joint
+    angle only reaches a motor through the calibrated transform.
+    """
     converted = JointTrajectory()
     converted.joint_names = list(jt.joint_names)
     names = converted.joint_names
@@ -153,6 +163,252 @@ def _rad_to_centideg_for_joint(
     # Rejecting the whole trajectory for that makes the robot un-drivable, so the value is
     # clamped to the boundary instead - the same clamping Motor.set_position already applies.
     return float(min(max(centideg, min_pos), max_pos))
+
+
+#: Error code for a command that arrived while no joint table could be read.
+NO_JOINT_TABLE_ERROR_CODE = "no_joint_table"
+#: Error code for a joint whose calibration nobody has verified.
+UNVERIFIED_JOINT_ERROR_CODE = "unverified"
+#: Error code for a name the joint table does not know.
+UNKNOWN_JOINT_ERROR_CODE = "unknown_joint"
+
+_NO_JOINT_TABLE_DETAIL = (
+    "no joint table is available on this node, so no joint angle can be turned into a "
+    "motor command; the command is refused instead of falling back to a one-to-one move"
+)
+
+#: How often the tables are re-read in the background. Reading 26 joined rows costs
+#: nothing next to a bus sweep, and an install that lands after startup becomes
+#: visible without a restart.
+JOINT_TABLE_RELOAD_INTERVAL_SEC = 5.0
+
+
+@dataclass(frozen=True)
+class JointTarget:
+    """One motor target that a requested joint name resolved to.
+
+    ``requested`` is the name the caller sent (``dof_<key>``, the stable ``<key>`` or a
+    multi-motor group such as ``all_fingers_left``) and ``requested_index`` is its
+    position in that name list, so every expanded motor receives the angle the caller
+    sent for the group. ``key`` and ``motor_name`` are the joint table's answer.
+    """
+
+    requested: str
+    requested_index: int
+    key: str
+    motor_name: str
+
+
+def classify_joint_error(error: BaseException) -> tuple[str, str]:
+    """The ``(error_code, detail)`` a joint-table refusal is reported with."""
+    detail = str(error)
+    if isinstance(error, UnverifiedJointError):
+        return UNVERIFIED_JOINT_ERROR_CODE, detail
+    if isinstance(error, OperationalLimitError):
+        return "out_of_range", detail
+    lowered = detail.lower()
+    if "unknown joint" in lowered:
+        return UNKNOWN_JOINT_ERROR_CODE, detail
+    if "no joint table" in lowered:
+        return NO_JOINT_TABLE_ERROR_CODE, detail
+    if "finite" in lowered:
+        return "not_finite", detail
+    if isinstance(error, JointTableError):
+        return "joint_table_error", detail
+    return "out_of_range", detail
+
+
+def refinement_of_validation_code(error_code: str, detail: str) -> str:
+    """Name a refusal that ``validate_radians_trajectory`` only saw through its text.
+
+    It classifies a bare ``ValueError`` into a transport-level code, so an unverified
+    joint would read as an out-of-range value. The table's own words are more precise,
+    and they travel with the detail either way.
+    """
+    lowered = (detail or "").lower()
+    if "not verified" in lowered:
+        return UNVERIFIED_JOINT_ERROR_CODE
+    if "no joint table" in lowered:
+        return NO_JOINT_TABLE_ERROR_CODE
+    if "unknown joint" in lowered:
+        return UNKNOWN_JOINT_ERROR_CODE
+    return error_code
+
+
+def joint_radians_to_motor_centidegrees(
+    jt: JointTrajectory,
+    targets: Sequence[JointTarget],
+    joint_table: JointTable,
+) -> JointTrajectory:
+    """Convert a normalized joint-space trajectory into a motor-centidegree one.
+
+    The result carries the motor names, so ``as_motor_positions`` and
+    ``TrajectoryExecutor`` keep working unchanged. Every point goes through
+    ``JointTable.joint_to_motor_centideg`` - the one transform - and the motor's hard
+    rotation range stays the final clamp in ``Motor.set_position``.
+    """
+    converted = JointTrajectory()
+    converted.joint_names = [target.motor_name for target in targets]
+    for point in list(jt.points):
+        positions = list(point.positions)
+        new_point = JointTrajectoryPoint()
+        new_point.time_from_start = point.time_from_start
+        new_point.velocities = list(point.velocities or [])
+        new_point.accelerations = list(point.accelerations or [])
+        new_point.effort = list(point.effort or [])
+        # ``normalize_joint_trajectory`` already laid the positions out in target
+        # order, so a group member reads the angle the caller sent for the group.
+        for index, target in enumerate(targets):
+            new_point.positions.append(
+                float(
+                    joint_table.joint_to_motor_centideg(
+                        target.key, float(positions[index])
+                    )
+                )
+            )
+        converted.points.append(new_point)
+    return converted
+
+
+def joint_state_from_measurements(
+    message,
+    positions_centideg: Mapping[str, int],
+    joint_table: JointTable,
+) -> int:
+    """Fill a ``JointState`` with the table's ``dof_*`` names and joint radians.
+
+    The 26 driven joints are published in release order. A joint whose motor was not
+    measured in this sweep is skipped; a mimic follower or a motor name is never
+    published. Returns the number of joints written.
+    """
+    written = 0
+    for urdf_name in joint_table.published_joint_names():
+        joint = joint_table.joint(urdf_name)
+        motor_name = joint.motor_name
+        if motor_name not in positions_centideg:
+            continue
+        try:
+            radians = joint_table.motor_to_joint_rad(
+                joint.key, positions_centideg[motor_name]
+            )
+        except JointTableError:
+            continue
+        message.name.append(joint.urdf_joint)
+        message.position.append(radians)
+        written += 1
+    return written
+
+
+def normalize_joint_trajectory(
+    jt: JointTrajectory, targets: Sequence[JointTarget]
+) -> JointTrajectory:
+    """A copy of ``jt`` that carries the table's stable keys on its motor targets.
+
+    ``validate_radians_trajectory`` looks the names up in ``name_to_motors``, which
+    knows the stable keys, so ``dof_<key>`` has to be resolved before it runs. A
+    multi-motor group expands to one entry per driven motor, each carrying the joint
+    angle the caller sent for the group.
+    """
+    normalized = JointTrajectory()
+    normalized.joint_names = [target.key for target in targets]
+    for point in list(jt.points):
+        positions = list(point.positions)
+        new_point = JointTrajectoryPoint()
+        new_point.time_from_start = point.time_from_start
+        new_point.positions = [
+            float(positions[target.requested_index]) for target in targets
+        ]
+        new_point.velocities = list(point.velocities or [])
+        new_point.accelerations = list(point.accelerations or [])
+        new_point.effort = list(point.effort or [])
+        normalized.points.append(new_point)
+    return normalized
+
+
+def outcomes_per_requested_name(
+    requested_names: Sequence[str],
+    targets: Sequence[JointTarget],
+    outcomes_by_motor: Mapping[str, MotorOutcome],
+) -> list[MotorOutcome]:
+    """One ``MotorOutcome`` per requested name; a group fails if any member failed."""
+    results: list[MotorOutcome] = []
+    reported: list[str] = []
+    for requested in requested_names:
+        if requested in reported:
+            continue
+        reported.append(requested)
+        members = [target for target in targets if target.requested == requested]
+        failed = [
+            member
+            for member in members
+            if not outcomes_by_motor.get(member.motor_name, ("", True, "", ""))[1]
+        ]
+        if not failed:
+            results.append((requested, True, "", ""))
+        else:
+            _, _, error_code, detail = outcomes_by_motor[failed[0].motor_name]
+            results.append((requested, False, error_code, detail))
+    if not results:
+        results.append(
+            ("", False, "invalid_trajectory", "no joint name in the command")
+        )
+    return results
+
+
+def validation_outcomes_per_requested_name(
+    requested_names: Sequence[str],
+    targets: Sequence[JointTarget],
+    validation_errors: Mapping[str, Tuple[str, str]],
+) -> list[MotorOutcome]:
+    """Report ``validate_radians_trajectory``'s refusals under the caller's names.
+
+    The validator works on the stable keys; a ``dof_*`` or group name has to be
+    reported back as the caller wrote it. Its generic code is refined from the
+    detail, so an unverified joint reads as ``unverified`` instead of ``out_of_range``.
+    """
+    results: list[MotorOutcome] = []
+    reported: list[str] = []
+    for requested in requested_names:
+        if requested in reported:
+            continue
+        reported.append(requested)
+        members = [target for target in targets if target.requested == requested]
+        refusals = [
+            validation_errors[member.key]
+            for member in members
+            if member.key in validation_errors
+        ]
+        if refusals:
+            error_code, detail = refusals[0]
+            results.append(
+                (
+                    requested,
+                    False,
+                    refinement_of_validation_code(error_code, detail),
+                    detail,
+                )
+            )
+        else:
+            results.append((requested, False, "", "command rejected"))
+    return results
+
+
+def joint_radians_to_centideg_converter(joint_table: JointTable):
+    """The per-joint converter ``validate_radians_trajectory`` expects.
+
+    It is the table's one transform, so validation already refuses an unverified
+    joint, an operational-limit violation and a value outside a calibrated curve -
+    before any motor is written.
+    """
+
+    def convert(
+        joint_key: str,
+        radians: float,
+        _name_to_motors: Mapping[str, Sequence[Motor]],
+    ) -> float:
+        return float(joint_table.joint_to_motor_centideg(joint_key, radians))
+
+    return convert
 
 
 class MotorControl(Node):
@@ -243,7 +499,17 @@ class MotorControl(Node):
             10,
         )
 
-        self.startup_pose_executor = StartupPoseExecutor(self, motors=motors)
+        #: The joint tables of this robot, or None when the data has not been installed.
+        #: Read once here, then re-read on a short timer and before every command, so a
+        #: re-install or a re-calibration is visible without restarting the node.
+        self.joint_table: JointTable | None = self._load_joint_table()
+        self._joint_table_timer = self.create_timer(
+            JOINT_TABLE_RELOAD_INTERVAL_SEC, self._reload_joint_table
+        )
+
+        self.startup_pose_executor = StartupPoseExecutor(
+            self, motors=motors, joint_table=self.joint_table
+        )
         self.trajectory_executor = TrajectoryExecutor(self, name_to_motors)
         self._bricklet_positions_cache: dict[str, int] = {}
         self._bricklet_last_poll_monotonic: float = 0.0
@@ -259,6 +525,84 @@ class MotorControl(Node):
             self._execute_startup_pose()
         else:
             self._read_relay_state()
+
+    def _load_joint_table(self, *, announce: bool = True) -> JointTable | None:
+        """Read the joint tables, or name why there are none instead of guessing."""
+        try:
+            table = load_joint_table()
+        except JointTableError as error:
+            if announce:
+                self.get_logger().error(
+                    "joint table unavailable, so every joint command is refused and no "
+                    f"joint state is published: {error}"
+                )
+            else:
+                self.get_logger().debug(f"joint table still unavailable: {error}")
+            return None
+        self.get_logger().info(
+            f"joint table loaded: variant {table.variant!r}, "
+            f"{len(table.joints)} driven joints from {table.db_path}"
+        )
+        return table
+
+    def _reload_joint_table(self) -> JointTable | None:
+        """Re-read the tables; a failure keeps the previous table if there is one."""
+        table = getattr(self, "joint_table", None)
+        if table is None:
+            # Nothing to fall back to: an install that lands after startup shows up
+            # here, so the retry is quiet until it succeeds.
+            table = self._load_joint_table(announce=False)
+        else:
+            try:
+                table.reload()
+            except JointTableError as error:
+                # Keep the table that was good a moment ago: a half-written database
+                # must not turn a working robot into one that refuses every command.
+                self.get_logger().warning(
+                    f"joint table reload failed, keeping the previous table: {error}"
+                )
+                return table
+        self.joint_table = table
+        executor = getattr(self, "startup_pose_executor", None)
+        if executor is not None:
+            executor.joint_table = table
+        return table
+
+    def _trajectory_targets(
+        self, joint_table: JointTable, requested_names: Sequence[str]
+    ) -> list[JointTarget]:
+        """Resolve every requested name to the motor the joint table binds it to.
+
+        A name the table does not know raises ``JointTableError`` naming it, so an
+        unknown joint never becomes a one-to-one motor command. The aggregate names
+        the SDK offers (``all_fingers_left``) expand to one target per driven motor,
+        each receiving the group's angle and its own calibrated transform.
+        """
+        targets: list[JointTarget] = []
+        for index, requested in enumerate(requested_names):
+            motors_for_name = name_to_motors.get(requested)
+            if motors_for_name is not None and len(motors_for_name) > 1:
+                for motor in motors_for_name:
+                    joint = joint_table.joint(motor.name)
+                    targets.append(
+                        JointTarget(
+                            requested=requested,
+                            requested_index=index,
+                            key=joint.key,
+                            motor_name=joint.motor_name,
+                        )
+                    )
+                continue
+            joint = joint_table.joint(requested)
+            targets.append(
+                JointTarget(
+                    requested=requested,
+                    requested_index=index,
+                    key=joint.key,
+                    motor_name=joint.motor_name,
+                )
+            )
+        return targets
 
     def _read_relay_state(self) -> None:
         """Ask the relay brick directly once, so the first tick is not blind.
@@ -418,8 +762,9 @@ class MotorControl(Node):
     ) -> ApplyJointTrajectory.Response:
         """Apply a ``trajectory_msgs/JointTrajectory`` whose positions are in radians.
 
-        Positions are converted once at entry to integer centidegrees for motors and
-        ``TrajectoryExecutor``. The full command is validated before any motor write.
+        Every name is resolved through the joint table, so a joint angle only reaches a
+        motor through the one calibrated transform. The full command is validated -
+        including the verified gate and the operational limits - before any motor write.
         """
         raw = request.joint_trajectory
         joint_names = list(raw.joint_names)
@@ -455,12 +800,45 @@ class MotorControl(Node):
             )
             return response
 
+        joint_table = self._reload_joint_table()
+        if joint_table is None:
+            response.successful = False
+            response.results = motor_outcomes_to_ros(
+                [
+                    (name, False, NO_JOINT_TABLE_ERROR_CODE, _NO_JOINT_TABLE_DETAIL)
+                    for name in joint_names
+                ]
+            )
+            self.get_logger().error(
+                "apply_joint_trajectory rejected the command: "
+                f"{_NO_JOINT_TABLE_DETAIL}"
+            )
+            return response
+
+        try:
+            targets = self._trajectory_targets(joint_table, joint_names)
+        except JointTableError as error:
+            error_code, detail = classify_joint_error(error)
+            response.successful = False
+            response.results = motor_outcomes_to_ros(
+                [(name, False, error_code, detail) for name in joint_names]
+            )
+            self.get_logger().warning(f"apply_joint_trajectory rejected: {detail}")
+            return response
+
+        normalized = normalize_joint_trajectory(raw, targets)
         validation_errors, validation_outcomes = validate_radians_trajectory(
-            raw, name_to_motors, _rad_to_centideg_for_joint
+            normalized,
+            name_to_motors,
+            joint_radians_to_centideg_converter(joint_table),
         )
         if validation_errors is not None:
             response.successful = False
-            response.results = motor_outcomes_to_ros(validation_outcomes)
+            response.results = motor_outcomes_to_ros(
+                validation_outcomes_per_requested_name(
+                    joint_names, targets, validation_errors
+                )
+            )
             self.get_logger().warning(
                 f"apply_joint_trajectory rejected invalid trajectory: {validation_errors}"
             )
@@ -482,9 +860,11 @@ class MotorControl(Node):
                 return response
 
         try:
-            jt = joint_trajectory_radians_to_centidegrees(raw, name_to_motors)
-            targets = list(as_motor_positions(jt))
-            use_stream_priority = len(targets) > 1 and not is_software_trajectory(jt)
+            jt = joint_radians_to_motor_centidegrees(normalized, targets, joint_table)
+            motor_targets = list(as_motor_positions(jt))
+            use_stream_priority = len(motor_targets) > 1 and not is_software_trajectory(
+                jt
+            )
             if not use_stream_priority:
                 self._emit_trajectory_start(point_count, trace_started)
             if is_software_trajectory(jt):
@@ -512,11 +892,21 @@ class MotorControl(Node):
                 self._stop_running_software_trajectory()
 
             self._bricklet_motion_until_monotonic = time.monotonic() + 2.5
-            apply_outcomes: list[MotorOutcome] = []
-            for motor_name, position in targets:
+            outcomes_by_motor: dict[str, MotorOutcome] = {}
+            for motor_name, position in motor_targets:
+                motors_for_name = name_to_motors.get(motor_name)
+                if not motors_for_name:
+                    outcomes_by_motor[motor_name] = (
+                        motor_name,
+                        False,
+                        "unknown_joint",
+                        f"the joint table binds motor '{motor_name}', which this node "
+                        "does not drive",
+                    )
+                    continue
                 motor_ok = True
                 detail = ""
-                for motor in name_to_motors[motor_name]:
+                for motor in motors_for_name:
                     if not use_stream_priority:
                         self.get_logger().info(
                             f"setting position of {motor.name} to {position}"
@@ -543,17 +933,26 @@ class MotorControl(Node):
                     else:
                         detail = f"failed to write position for motor '{motor.name}'"
                 if motor_ok:
-                    apply_outcomes.append((motor_name, True, "", ""))
+                    outcomes_by_motor[motor_name] = (motor_name, True, "", "")
                 else:
-                    apply_outcomes.append((motor_name, False, "write_failed", detail))
+                    outcomes_by_motor[motor_name] = (
+                        motor_name,
+                        False,
+                        "write_failed",
+                        detail,
+                    )
+            apply_outcomes = outcomes_per_requested_name(
+                joint_names, targets, outcomes_by_motor
+            )
             response.successful = outcomes_to_success(apply_outcomes)
             response.results = motor_outcomes_to_ros(apply_outcomes)
         except Exception as e:
+            error_code, detail = classify_joint_error(e)
             response.successful = False
             response.results = motor_outcomes_to_ros(
-                [(name, False, "out_of_range", str(e)) for name in joint_names]
+                [(name, False, error_code, detail) for name in joint_names]
             )
-            self.get_logger().error(f"error while applying joint-trajectory: {str(e)}")
+            self.get_logger().error(f"error while applying joint-trajectory: {detail}")
         return response
 
     def _emit_trajectory_start(
@@ -623,9 +1022,19 @@ class MotorControl(Node):
         if not positions:
             return
 
+        joint_table = getattr(self, "joint_table", None)
+        if joint_table is None:
+            self.get_logger().debug(
+                "no joint table, so no joint state is published: the motor "
+                "measurements have no joint to belong to"
+            )
+            return
+
         msg = JointState()
         msg.header.stamp = self.get_clock().now().to_msg()
-        fill_joint_state(msg, positions)
+        published = joint_state_from_measurements(msg, positions, joint_table)
+        if not published:
+            return
         self.joint_state_publisher.publish(msg)
         elapsed_ms = (time.monotonic() - started) * 1000.0
         if os.environ.get("PIB_PERF_TRACE_SWEEP", "").strip().lower() in (
@@ -637,7 +1046,7 @@ class MotorControl(Node):
             log_perf_trace(
                 self.get_logger(),
                 format_perf_trace_joint_state_sweep(
-                    len(positions),
+                    published,
                     elapsed_ms,
                     sweep.ports_succeeded,
                     sweep.ports_attempted,

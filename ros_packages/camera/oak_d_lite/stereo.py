@@ -128,6 +128,14 @@ DEFAULT_QUALITY_FACTOR = 80
 DEFAULT_TIMER_PERIOD_SECONDS = 0.1
 IDLE_CAMERA_FRAME_INTERVAL_SECONDS = 1.0
 CAMERA_SNAPSHOT_GRACE_SECONDS = 5.0
+# /get_camera_image serves the cached colour frame, which stays empty until the
+# first timer tick. Idle throttling (PR-2306) can delay that tick by up to one
+# idle interval, and a pipeline rebuild starts the cache empty again, so an idle
+# robot would answer the service with "". The callback therefore polls the
+# colour queue itself for a bounded time; both budgets are small enough to keep
+# the single-threaded executor responsive.
+CAMERA_SERVICE_FRAME_WAIT_SECONDS = 0.5
+CAMERA_SERVICE_POLL_INTERVAL_SECONDS = 0.02
 #: The device hand chain produces its own results at camera rate. Polling it on
 #: the stream timer (10 Hz) capped hand tracking at 10 detections/s whatever the
 #: device managed, so the chain gets its own poll.
@@ -477,6 +485,7 @@ class CameraNode(
 
     def get_camera_image_callback(self, request, response):
         self._last_camera_service_monotonic = time.monotonic()
+        self._refresh_camera_frame_for_service(self._last_camera_service_monotonic)
         # Prefer the hardware-encoded JPEG bytes from the OAK VideoEncoder.
         jpeg_bytes = getattr(self, "current_jpeg_bytes", b"")
         if jpeg_bytes:
@@ -1006,59 +1015,7 @@ class CameraNode(
         now = time.monotonic()
         if self._should_skip_idle_frame_tick(now):
             return
-        if self.queue:
-            image_rgb = self._pending_color_packet
-            self._pending_color_packet = None
-            if image_rgb is None:
-                image_rgb = self.queue.tryGet()
-            if image_rgb is not None:
-                self._last_idle_frame_monotonic = now
-                self._preview_packet = image_rgb
-                jpeg_bytes = self._extract_packet_jpeg(image_rgb)
-                if jpeg_bytes is not None:
-                    self.current_jpeg_bytes = jpeg_bytes
-                    self.current_frame = None
-                    self.current_source_size = self._published_frame_size()
-                    if getattr(self, "mjpeg_buffer", None) is not None:
-                        self.mjpeg_buffer.publish(jpeg_bytes)
-                    self._publish_compressed_image(jpeg_bytes)
-                    if self.hand_decoder_queue is not None:
-                        self._count_hand_stage("colour_isp")
-                    if self.imitation_queue is not None:
-                        self._count_imitation_stage("colour_isp")
-                    self.publish_face_center(None)
-                else:
-                    frame = image_rgb.getCvFrame()
-                    self.current_source_size = (frame.shape[1], frame.shape[0])
-                    if (
-                        frame.shape[1] != self.preview_width
-                        or frame.shape[0] != self.preview_height
-                    ):
-                        frame = cv2.resize(
-                            frame, (self.preview_width, self.preview_height)
-                        )
-                    self.current_frame = frame
-                    self.current_jpeg_bytes = b""
-                    if self.hand_decoder_queue is not None:
-                        self._count_hand_stage("colour_isp")
-                    if self.imitation_queue is not None:
-                        self._count_imitation_stage("colour_isp")
-                    self.publish_face_center(frame)
-                    if (
-                        getattr(self, "compressed_publisher_", None) is not None
-                        and self.compressed_publisher_.get_subscription_count() > 0
-                    ):
-                        ok, buf = cv2.imencode(
-                            ".jpg",
-                            frame,
-                            [int(cv2.IMWRITE_JPEG_QUALITY), self.quality_factor],
-                        )
-                        if ok:
-                            raw_jpeg = bytes(buf)
-                            self.current_jpeg_bytes = raw_jpeg
-                            if getattr(self, "mjpeg_buffer", None) is not None:
-                                self.mjpeg_buffer.publish(raw_jpeg)
-                            self._publish_compressed_image(raw_jpeg)
+        self._capture_color_frame(now)
 
         self._drain_colour_branch_capture()
 

@@ -304,7 +304,12 @@ def _turn_off_voice_assistant(chat_id: str) -> None:
                         "id": request_id,
                         "service": "/set_voice_assistant_state",
                         "type": "datatypes/srv/SetVoiceAssistantState",
-                        "args": {"state": {"chat_id": chat_id, "turned_on": False}},
+                        "args": {
+                            "voice_assistant_state": {
+                                "chat_id": chat_id,
+                                "turned_on": False,
+                            }
+                        },
                     }
                 )
             )
@@ -313,6 +318,44 @@ def _turn_off_voice_assistant(chat_id: str) -> None:
             connection.close()
     except Exception:
         pass
+
+
+def _wait_for_chat_listening(connection, chat_id: str, timeout_s: float) -> None:
+    """Wait until VoiceAssistantNode marks ``chat_id`` ready to accept messages.
+
+    In turn-based mode ``/set_voice_assistant_state(turned_on=True)`` clears
+    ``listening`` while the start chime plays (~0.6s) and only restores it in
+    ``on_start_signal_played()``. Calling ``/send_chat_message`` before that
+    callback fires is rejected with ``successful=False`` (PR-2438).
+    """
+    deadline = time.monotonic() + timeout_s
+    last_response = None
+    while time.monotonic() < deadline:
+        check_id = f"hermes-e2e-listening-{uuid.uuid4()}"
+        connection.send(
+            json.dumps(
+                {
+                    "op": "call_service",
+                    "id": check_id,
+                    "service": "/get_chat_is_listening",
+                    "type": "datatypes/srv/GetChatIsListening",
+                    "args": {"chat_id": chat_id},
+                }
+            )
+        )
+        last_response = _await_service_response(
+            connection, check_id, min(5.0, max(0.5, deadline - time.monotonic()))
+        )
+        if (
+            last_response is not None
+            and last_response.get("result") is True
+            and (last_response.get("values") or {}).get("listening") is True
+        ):
+            return
+        time.sleep(0.15)
+    pytest.fail(
+        f"Chat {chat_id} did not become listening within {timeout_s}s: {last_response}"
+    )
 
 
 def _send_chat_message(chat_id: str, content: str) -> None:
@@ -336,23 +379,56 @@ def _send_chat_message(chat_id: str, content: str) -> None:
         )
 
     try:
-        # 1. Turn ON voice assistant listening for this chat
-        turn_on_id = f"hermes-e2e-turnon-{uuid.uuid4()}"
+        # 1. Turn ON voice assistant listening for this chat if it is not already active on it.
+        # Calling set_voice_assistant_state(turned_on=True) again on the same active chat
+        # raises "voice assistant is already turned on." and returns successful=False.
+        state_id = f"hermes-e2e-getstate-{uuid.uuid4()}"
         connection.send(
             json.dumps(
                 {
                     "op": "call_service",
-                    "id": turn_on_id,
-                    "service": "/set_voice_assistant_state",
-                    "type": "datatypes/srv/SetVoiceAssistantState",
-                    "args": {"state": {"chat_id": chat_id, "turned_on": True}},
+                    "id": state_id,
+                    "service": "/get_voice_assistant_state",
+                    "type": "datatypes/srv/GetVoiceAssistantState",
+                    "args": {},
                 }
             )
         )
+        state_resp = _await_service_response(connection, state_id, 10)
+        cur_state = ((state_resp or {}).get("values") or {}).get(
+            "voice_assistant_state"
+        ) or {}
+        already_active = (
+            cur_state.get("turned_on") is True and cur_state.get("chat_id") == chat_id
+        )
 
-        # Wait for turn_on response. Missing the acknowledgement is not fatal:
-        # the state change is applied by the ROS node regardless.
-        _await_service_response(connection, turn_on_id, 10)
+        if not already_active:
+            turn_on_id = f"hermes-e2e-turnon-{uuid.uuid4()}"
+            connection.send(
+                json.dumps(
+                    {
+                        "op": "call_service",
+                        "id": turn_on_id,
+                        "service": "/set_voice_assistant_state",
+                        "type": "datatypes/srv/SetVoiceAssistantState",
+                        "args": {
+                            "voice_assistant_state": {
+                                "chat_id": chat_id,
+                                "turned_on": True,
+                            }
+                        },
+                    }
+                )
+            )
+            turn_on_resp = _await_service_response(connection, turn_on_id, 10)
+            if turn_on_resp is not None and turn_on_resp.get("result") is True:
+                assert (turn_on_resp.get("values") or {}).get(
+                    "successful"
+                ) is True, f"ROS /set_voice_assistant_state(turned_on=True) failed: {turn_on_resp}"
+
+        # Wait until start chime / prior TTS drain completes so get_is_listening(chat_id)
+        # is True before /send_chat_message is sent (PR-2438).
+        _wait_for_chat_listening(connection, chat_id, SERVICE_ACK_TIMEOUT)
 
         # 2. Call /send_chat_message service
         request_id = f"hermes-e2e-{uuid.uuid4()}"

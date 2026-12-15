@@ -23,6 +23,7 @@ from controller import (
     robot_model_controller,
     kinematics_controller,
     capability_controller,
+    joint_controller,
 )
 
 app.register_blueprint(program_controller.bp, url_prefix="/program", name="program")
@@ -55,6 +56,10 @@ app.register_blueprint(
     key_store_controller.bp, url_prefix="/system/key-store", name="key_store"
 )
 app.register_blueprint(pose_controller.bp, url_prefix="/pose", name="pose")
+app.register_blueprint(joint_controller.bp, url_prefix="/joints", name="joints")
+app.register_blueprint(
+    joint_controller.bp, url_prefix="/api/v1/joints", name="joints_api_v1"
+)
 app.register_blueprint(
     kinematics_controller.bp, url_prefix="/kinematics", name="kinematics"
 )

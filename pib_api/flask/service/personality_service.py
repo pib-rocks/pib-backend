@@ -16,7 +16,7 @@ from pib_hermes_config import (
     DEFAULT_PERSONALITY_REASONING_EFFORT,
     REASONING_EFFORT_ERROR,
     REASONING_EFFORTS,
-    build_default_soul_text,
+    compose_soul_text,
     strip_mcp_tools_soul_section,
 )
 from pib_hermes_config.channel import (
@@ -653,9 +653,16 @@ def create_personality(personality_dto: Any) -> Personality:
         custom = strip_mcp_tools_soul_section(
             str(personality_dto["description"])
         ).strip()
-    # Always seed the full SOUL.md (identity + optional custom) so
-    # Cerebra's SOUL.md editor receives complete content, not an empty placeholder.
-    soul_content = build_default_soul_text(personality.name, custom or None)
+    # Always seed the full SOUL.md so Cerebra's SOUL.md editor receives complete
+    # content, not an empty placeholder. A custom description is the personality's
+    # own identity and is stored verbatim (PR-2424); only a blank one is seeded
+    # with the templated default identity line. Storing the same bytes the daemon
+    # writes into SOUL.md keeps the row and the file in agreement.
+    soul_content = compose_soul_text(
+        soul_text=custom or None,
+        personality_name=personality.name,
+        robot_context="",
+    )
     personality.description = soul_content
     db.session.add(personality)
     db.session.flush()
@@ -758,7 +765,11 @@ def append_soul_lesson(personality_id: str, lesson: str) -> Personality:
     existing = personality.description or ""
     separator = "" if not existing or existing.endswith("\n") else "\n"
     personality.description = existing + separator + lesson
-    soul_service.write_soul(personality.personality_id, personality.description)
+    soul_service.write_soul(
+        personality.personality_id,
+        personality.description,
+        personality_name=personality.name,
+    )
     db.session.flush()
     return personality
 

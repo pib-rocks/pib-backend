@@ -235,3 +235,189 @@ def test_load_startup_configuration_recovers_after_initial_api_failure() -> None
     assert first == ({}, {}, {})
     assert second == ({}, {}, {})
     assert third == ({1: [51, 21]}, {"turn_head_motor": 51}, {"serial-a": 1})
+
+
+def _tinkerforge_only_payload(count: int = 26):
+    """pib5edu: a full motor list without a single serial servo."""
+    return {
+        "motors": [
+            {
+                "name": f"bricklet_motor_{index}",
+                "channel": index,
+                "controller": {"kind": "tinkerforge_bricklet", "number": index},
+            }
+            for index in range(count)
+        ]
+    }
+
+
+def test_fetch_startup_configuration_accepts_tinkerforge_only_robot() -> None:
+    """PR-2397: HTTP 200 with 0 serial motors is a final answer, not a cold start.
+
+    Treating the empty mappings as "API not ready" retried for 60 s and logged 30
+    warnings on every boot of a Tinkerforge-only pib5edu.
+    """
+    with (
+        mock.patch.object(
+            controller_scan.motor_client,
+            "get_all_motors",
+            return_value=(True, _tinkerforge_only_payload()),
+        ),
+        mock.patch.object(
+            controller_scan.controller_client,
+            "get_all_controllers",
+            return_value=(True, {"controllers": []}),
+        ),
+    ):
+        result = controller_scan.fetch_startup_configuration()
+    assert result == (True, {}, {}, {})
+
+
+def test_fetch_startup_configuration_reports_api_failure() -> None:
+    with (
+        mock.patch.object(
+            controller_scan.motor_client, "get_all_motors", return_value=(False, None)
+        ),
+        mock.patch.object(
+            controller_scan.controller_client,
+            "get_all_controllers",
+            return_value=(False, None),
+        ),
+    ):
+        result = controller_scan.fetch_startup_configuration()
+    assert result == (False, {}, {}, {})
+
+
+def test_fetch_startup_configuration_survives_failed_controller_request() -> None:
+    """The motor list already answered, so the API is up: keep it, drop by_serial."""
+    with (
+        mock.patch.object(
+            controller_scan.motor_client,
+            "get_all_motors",
+            return_value=(True, _controller_two_motors_payload()),
+        ),
+        mock.patch.object(
+            controller_scan.controller_client,
+            "get_all_controllers",
+            return_value=(False, None),
+        ),
+    ):
+        api_ok, expected, name_to_channel, by_serial = (
+            controller_scan.fetch_startup_configuration()
+        )
+    assert api_ok is True
+    assert expected == {2: [16, 17, 18, 19, 20]}
+    assert name_to_channel == {f"motor_{ch}": ch for ch in (16, 17, 18, 19, 20)}
+    assert by_serial == {}
+
+
+@pytest.fixture
+def ros_controller_scan():
+    """Reload controller_scan with a stub rclpy, so ControllerScan is defined.
+
+    The unit environment has no rclpy, so the node class sits behind
+    ``if rclpy is not None`` and does not exist otherwise. The module object is
+    reloaded in place and restored to the ROS-free state afterwards.
+    """
+    import importlib
+    import types
+
+    rclpy_stub = types.ModuleType("rclpy")
+    node_stub = types.ModuleType("rclpy.node")
+
+    class _StubNode:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+    node_stub.Node = _StubNode
+    rclpy_stub.node = node_stub
+    saved = {name: sys.modules.get(name) for name in ("rclpy", "rclpy.node")}
+    sys.modules["rclpy"] = rclpy_stub
+    sys.modules["rclpy.node"] = node_stub
+    try:
+        yield importlib.reload(controller_scan)
+    finally:
+        for name, module in saved.items():
+            if module is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = module
+        importlib.reload(controller_scan)
+
+
+def _startup_scan_node(module):
+    """A ControllerScan with its state set up, without running Node.__init__."""
+    node = object.__new__(module.ControllerScan)
+    node._startup_attempts = 0
+    node._startup_completed = False
+    node._startup_timer = "initial-timer"
+    node._expected = {}
+    node._name_to_channel = {}
+    node._by_serial = {}
+    node._serials = []
+    node._last_report = []
+    node._last_report_at = 0.0
+    node._last_evaluation = 0.0
+    logger = mock.MagicMock()
+    node.get_logger = lambda: logger
+    node.create_timer = mock.MagicMock(return_value="retry-timer")
+    node.destroy_timer = mock.MagicMock()
+    node._report = mock.MagicMock()
+    return node, logger
+
+
+def test_startup_scan_completes_on_first_attempt_for_tinkerforge_only_robot(
+    ros_controller_scan,
+) -> None:
+    """PR-2397: no retry timer, no warning, and no API polling at 10 Hz afterwards."""
+    module = ros_controller_scan
+    node, logger = _startup_scan_node(module)
+    get_all_motors = mock.Mock(return_value=(True, _tinkerforge_only_payload()))
+    with (
+        mock.patch.object(module.motor_client, "get_all_motors", get_all_motors),
+        mock.patch.object(
+            module.controller_client,
+            "get_all_controllers",
+            return_value=(True, {"controllers": []}),
+        ),
+        mock.patch.object(module, "_detected_serials", return_value=[]),
+    ):
+        node._startup_scan()
+
+        assert node._startup_attempts == 1
+        assert node.create_timer.call_count == 0
+        assert logger.warning.call_count == 0
+        assert logger.info.call_count == 1
+        assert node._startup_completed is False
+        node._report.assert_called_once_with([])
+
+        # /joint_states runs at 10 Hz; with no serial servos it must stay a no-op
+        # instead of re-querying the API, which is why _startup_completed stays False.
+        node._on_joint_states(mock.MagicMock())
+        assert get_all_motors.call_count == 1
+
+
+def test_startup_scan_retries_while_the_api_is_unreachable(ros_controller_scan) -> None:
+    module = ros_controller_scan
+    node, logger = _startup_scan_node(module)
+    with (
+        mock.patch.object(
+            module.motor_client, "get_all_motors", return_value=(False, None)
+        ),
+        mock.patch.object(
+            module.controller_client, "get_all_controllers", return_value=(False, None)
+        ),
+        mock.patch.object(module, "_detected_serials", return_value=[]),
+    ):
+        node._startup_scan()
+
+    assert node._startup_attempts == 1
+    assert node.create_timer.call_count == 1
+    assert node.create_timer.call_args.args == (
+        module._STARTUP_RETRY_DELAY_SEC,
+        node._startup_scan,
+    )
+    assert node.destroy_timer.call_count == 1
+    assert logger.warning.call_count == 1
+    assert node._startup_completed is False
+    node._report.assert_not_called()

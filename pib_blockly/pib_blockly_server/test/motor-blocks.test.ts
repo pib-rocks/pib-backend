@@ -145,9 +145,14 @@ assert(
 );
 const relativeDefs = Object.values(relativeGenerator.definitions_).join("\n");
 assert(
-    relativeDefs.includes("def centidegrees_to_degrees") &&
-        relativeDefs.includes("return centidegrees_to_degrees(response.position)"),
-    "relative move_motor must convert ROS centidegrees only in get_joint_position helper",
+    relativeDefs.includes("from pib_sdk.telemetry import Telemetry") &&
+        relativeDefs.includes("telemetry.get_position_deg(motor_name)"),
+    "relative move_motor must read the current native joint position via Telemetry",
+);
+assert(
+    !relativeDefs.includes("centidegrees_to_degrees") &&
+        !relativeDefs.includes("get_joint_position_client"),
+    "relative move_motor must not mix legacy ROS motor centidegrees into a native joint command",
 );
 
 const moveMotorsGenerator = generatorWithDefinitions("30");

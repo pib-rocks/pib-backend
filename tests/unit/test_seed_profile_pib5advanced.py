@@ -104,6 +104,7 @@ def test_the_profile_maps_all_26_motors_onto_the_four_serial_controllers():
 
 def test_startup_and_calibration_default_positions_match(seeded_as_pib5advanced):
     assert STARTUP_POSITIONS == CALIBRATION_POSITIONS
+    assert set(CALIBRATION_POSITIONS.values()) == {0}
 
     def positions_for(pose_name: str) -> dict[str, int]:
         pose = Pose.query.filter_by(name=pose_name).one()
@@ -114,6 +115,7 @@ def test_startup_and_calibration_default_positions_match(seeded_as_pib5advanced)
 
     assert positions_for(STARTUP_POSE_NAME) == positions_for(CALIBRATION_POSE_NAME)
     assert len(positions_for(STARTUP_POSE_NAME)) == 26
+    assert set(positions_for(CALIBRATION_POSE_NAME).values()) == {0}
 
 
 def test_seeding_the_advanced_variant_brings_the_robot_up(seeded_as_pib5advanced):

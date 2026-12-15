@@ -2,7 +2,7 @@ import logging
 from typing import Any, Dict, List, Tuple
 
 from app.app import db
-from default_pose_constants import STARTUP_POSE_NAME
+from default_pose_constants import CALIBRATION_POSE_NAME, STARTUP_POSE_NAME
 from model.pose_model import Pose
 from model.motor_position_model import MotorPosition
 from model.motor_model import Motor
@@ -124,6 +124,67 @@ def delete_pose(pose_id: str) -> None:
         )
     db.session.delete(pose)
     db.session.flush()
+
+
+def delete_all_poses_for_install() -> Dict[str, Any]:
+    """Delete the user-recorded poses as part of installing a robot model.
+
+    A user pose records joint positions in the geometry of the model it was recorded
+    against. Replacing that model makes such a pose meaningless, so an install clears
+    it instead of serving positions the new robot cannot reach.
+
+    The system poses ``Calibration`` and ``Startup/Resting`` are never deleted: they
+    are the robot's own reference poses (protected by ``deletable=False``) and a
+    model install must not leave the robot without them. On a fresh database there
+    are no poses at all and this function is a no-op.
+
+    This is the one caller that is allowed to delete a user pose a program still
+    references: the refusal in ``delete_pose`` protects a re-record from leaving a
+    program pointing at a pose that no longer exists, but an install is expected to
+    remove that pose. The programs are therefore reported, not refused. Each deletion
+    is logged with the programs that referenced the pose.
+
+    Does not commit: the installer owns the transaction and has to roll the deletion
+    back together with the file swap.
+    """
+    from model.program_model import Program
+
+    protected_names = {CALIBRATION_POSE_NAME, STARTUP_POSE_NAME}
+    poses = Pose.query.order_by(Pose.name).all()
+    programs = [program for program in Program.query.all() if program.code_visual]
+    deleted: List[Dict[str, Any]] = []
+    preserved: List[str] = []
+    for pose in poses:
+        if not pose.deletable or pose.name in protected_names:
+            preserved.append(pose.name)
+            continue
+        referencing = sorted(
+            program.name
+            for program in programs
+            if pose.pose_id and pose.pose_id in program.code_visual
+        )
+        deleted.append({"name": pose.name, "programs": referencing})
+        if referencing:
+            logger.info(
+                "install: deleted pose %r (id %s) referenced by program(s) %s",
+                pose.name,
+                pose.pose_id,
+                ", ".join(referencing),
+            )
+        else:
+            logger.info("install: deleted pose %r (id %s)", pose.name, pose.pose_id)
+        db.session.delete(pose)
+
+    db.session.flush()
+    logger.info(
+        "install: deleted %d pose(s); %d of them were referenced by a program; "
+        "preserved %d system pose(s): %s",
+        len(deleted),
+        sum(1 for entry in deleted if entry["programs"]),
+        len(preserved),
+        ", ".join(preserved) or "-",
+    )
+    return {"deleted": len(deleted), "preserved": preserved, "poses": deleted}
 
 
 def _create_motor_position(

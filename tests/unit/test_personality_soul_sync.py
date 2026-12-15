@@ -6,6 +6,10 @@ agent gets the real names and schemas from the MCP server itself. The
 assertions that pinned the "## Verfuegbare MCP-Werkzeuge (pib_mcp_server)"
 section are therefore inverted here into assertions that it is absent, and a
 description stored under the old template is stripped on the write path.
+
+PR-2424: a custom description is the personality's own identity. It is stored
+and written verbatim, in the row and in SOUL.md alike, without the fixed
+``Du bist der humanoide Roboter <name>.`` line in front of it.
 """
 
 import pytest
@@ -14,8 +18,13 @@ from pib_hermes_config import (
     MCP_TOOLS,
     MCP_TOOLS_SOUL_SECTION,
     build_default_soul_text,
+    compose_soul_text,
 )
 from service import personality_service, soul_service
+
+# SOUL.md is now the daemon's composition (identity + robot context, PR-2418);
+# keep a live motion model out of the compared text (PR-2176).
+pytestmark = pytest.mark.usefixtures("no_live_motion_model")
 
 # The tool names that used to be documented in the SOUL and must not come back.
 EXPECTED_MCP_TOOLS = (
@@ -59,7 +68,11 @@ def client(app):
 @pytest.fixture(autouse=True)
 def provision_profiles_in_sandbox(monkeypatch):
     def provision(personality_id, personality_name=None, soul_text=None, **_kwargs):
-        text = build_default_soul_text(personality_name or "pib", soul_text)
+        # Mirrors the daemon's ensure_profile_home, which composes the SOUL from
+        # the personality's own text (PR-2418/PR-2424).
+        text = compose_soul_text(
+            soul_text=soul_text, personality_name=personality_name or "pib"
+        )
         soul_service.write_soul(personality_id, text, personality_name or "pib")
         return {"ok": True}
 
@@ -74,7 +87,13 @@ def test_update_description_writes_soul_file(
     p = make_personality(description="alt")
     personality_service.update_personality(p.personality_id, {"description": "neu"})
 
-    assert soul_service.read_soul(p.personality_id) == "neu"
+    # PR-2418: the edit goes through the daemon's composition, not the bare text.
+    expected = compose_soul_text(soul_text="neu", personality_name=p.name)
+    assert soul_service.read_soul(p.personality_id) == expected
+    # PR-2424: a custom identity is not wrapped in the fixed robot line.
+    assert expected == "neu\n"
+    assert "Du bist der humanoide Roboter" not in expected
+    assert expected.rstrip("\n").endswith("neu")
 
 
 def test_create_personality_populates_description_with_full_soul(
@@ -91,15 +110,40 @@ def test_create_personality_populates_description_with_full_soul(
     _assert_no_tool_prose(p.description)
 
 
+def test_rename_keeps_the_custom_identity_and_a_matching_soul(
+    tmp_path, monkeypatch, app_ctx, make_personality
+):
+    """A rename reprovisions the profile but must not rewrite the identity."""
+    monkeypatch.setenv("PIB_HERMES_PROFILES_DIR", str(tmp_path))
+
+    p = make_personality(name="Before", description="Sei freundlich.")
+    identity = p.description
+    assert identity == "Sei freundlich.\n"
+
+    personality_service.update_personality(p.personality_id, {"name": "After"})
+
+    assert p.name == "After"
+    assert p.description == identity
+    assert soul_service.read_soul(p.personality_id) == identity
+    assert "Du bist der humanoide Roboter After." not in identity
+    _assert_no_tool_prose(identity)
+
+
 def test_create_personality_embeds_custom_description_in_soul(
     tmp_path, monkeypatch, app_ctx, make_personality
 ):
     monkeypatch.setenv("PIB_HERMES_PROFILES_DIR", str(tmp_path))
 
     p = make_personality(name="Thomas", description="Sei freundlich und neugierig.")
-    expected = build_default_soul_text("Thomas", "Sei freundlich und neugierig.")
+    expected = compose_soul_text(
+        soul_text="Sei freundlich und neugierig.", personality_name="Thomas"
+    )
 
+    # PR-2424: the stored description and the file both keep the custom text as
+    # the authoritative identity, without the fixed robot line in front of it.
+    assert expected == "Sei freundlich und neugierig.\n"
     assert p.description == expected
+    assert "Du bist der humanoide Roboter Thomas." not in p.description
     assert "Sei freundlich und neugierig." in p.description
     assert soul_service.read_soul(p.personality_id) == expected
     _assert_no_tool_prose(p.description)
@@ -118,7 +162,7 @@ def test_create_personality_strips_the_old_tool_section_from_a_description(
     stored = "Sei freundlich.\n\n" + MCP_TOOLS_SOUL_SECTION.strip() + "\n"
     p = make_personality(name="Nora", description=stored)
 
-    assert p.description == build_default_soul_text("Nora", "Sei freundlich.")
+    assert p.description == "Sei freundlich.\n"
     assert soul_service.read_soul(p.personality_id) == p.description
     _assert_no_tool_prose(p.description)
 
@@ -135,7 +179,8 @@ def test_update_description_with_the_old_tool_section_writes_a_cleaned_soul(
     personality_service.update_personality(p.personality_id, {"description": stored})
 
     written = soul_service.read_soul(p.personality_id)
-    assert written == build_default_soul_text("Nora", "Sei freundlich.")
+    # The stored legacy text keeps its own identity line, minus the tool block.
+    assert written == "Du bist der humanoide Roboter Nora.\n\nSei freundlich.\n"
     _assert_no_tool_prose(written)
 
 

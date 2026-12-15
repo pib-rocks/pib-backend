@@ -1,0 +1,950 @@
+{
+  "schemaVersion": 1,
+  "variant": "pib5advanced",
+  "source": {
+    "urdf": "pib_5s/urdf/pib_5s.urdf",
+    "sha256": "90eed29bf0ed1b6dc76c1678d5e6373311f5ec7da8e6f33c9f840a07eaf93f3d"
+  },
+  "joints": [
+    {
+      "key": "elbow_left",
+      "urdfJoint": "dof_elbow_left",
+      "type": "revolute",
+      "origin": {
+        "xyz": [
+          -0.021,
+          0.0,
+          -0.0968501
+        ],
+        "rpy": [
+          0.0,
+          0.0,
+          -1.5708
+        ]
+      },
+      "axis": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "limitsRad": [
+        0.0,
+        2.35619
+      ],
+      "nominalDeg": [
+        0.0,
+        134.999743
+      ],
+      "mimic": null
+    },
+    {
+      "key": "elbow_right",
+      "urdfJoint": "dof_elbow_right",
+      "type": "revolute",
+      "origin": {
+        "xyz": [
+          -0.021,
+          0.0,
+          -0.0968501
+        ],
+        "rpy": [
+          0.0,
+          0.0,
+          -1.5708
+        ]
+      },
+      "axis": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "limitsRad": [
+        0.0,
+        2.35619
+      ],
+      "nominalDeg": [
+        0.0,
+        134.999743
+      ],
+      "mimic": null
+    },
+    {
+      "key": "index_left_stretch",
+      "urdfJoint": "dof_index_left_stretch",
+      "type": "revolute",
+      "origin": {
+        "xyz": [
+          -0.0391538,
+          -0.00300027,
+          0.096355
+        ],
+        "rpy": [
+          0.0,
+          0.174533,
+          3.14159
+        ]
+      },
+      "axis": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "limitsRad": [
+        0.0,
+        1.5708
+      ],
+      "nominalDeg": [
+        0.0,
+        90.00021
+      ],
+      "mimic": null
+    },
+    {
+      "key": "index_right_stretch",
+      "urdfJoint": "dof_index_right_stretch",
+      "type": "revolute",
+      "origin": {
+        "xyz": [
+          0.0391541,
+          -0.003,
+          0.096355
+        ],
+        "rpy": [
+          0.0,
+          -0.174533,
+          -3.14159
+        ]
+      },
+      "axis": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "limitsRad": [
+        0.0,
+        1.5708
+      ],
+      "nominalDeg": [
+        0.0,
+        90.00021
+      ],
+      "mimic": null
+    },
+    {
+      "key": "lower_arm_left_rotation",
+      "urdfJoint": "dof_lower_arm_left_rotation",
+      "type": "revolute",
+      "origin": {
+        "xyz": [
+          0.0,
+          0.021,
+          -0.06805
+        ],
+        "rpy": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "limitsRad": [
+        -1.5708,
+        1.5708
+      ],
+      "nominalDeg": [
+        -90.00021,
+        90.00021
+      ],
+      "mimic": null
+    },
+    {
+      "key": "lower_arm_right_rotation",
+      "urdfJoint": "dof_lower_arm_right_rotation",
+      "type": "revolute",
+      "origin": {
+        "xyz": [
+          0.0,
+          0.021,
+          -0.06805
+        ],
+        "rpy": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "axis": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "limitsRad": [
+        -1.5708,
+        1.5708
+      ],
+      "nominalDeg": [
+        -90.00021,
+        90.00021
+      ],
+      "mimic": null
+    },
+    {
+      "key": "middle_left_stretch",
+      "urdfJoint": "dof_middle_left_stretch",
+      "type": "revolute",
+      "origin": {
+        "xyz": [
+          -0.0124013,
+          -0.003,
+          0.1
+        ],
+        "rpy": [
+          0.0,
+          0.0,
+          -3.14159
+        ]
+      },
+      "axis": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "limitsRad": [
+        0.0,
+        1.5708
+      ],
+      "nominalDeg": [
+        0.0,
+        90.00021
+      ],
+      "mimic": null
+    },
+    {
+      "key": "middle_right_stretch",
+      "urdfJoint": "dof_middle_right_stretch",
+      "type": "revolute",
+      "origin": {
+        "xyz": [
+          0.0124013,
+          -0.003,
+          0.1
+        ],
+        "rpy": [
+          0.0,
+          0.0,
+          -3.14159
+        ]
+      },
+      "axis": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "limitsRad": [
+        0.0,
+        1.5708
+      ],
+      "nominalDeg": [
+        0.0,
+        90.00021
+      ],
+      "mimic": null
+    },
+    {
+      "key": "pinky_left_stretch",
+      "urdfJoint": "dof_pinky_left_stretch",
+      "type": "revolute",
+      "origin": {
+        "xyz": [
+          0.0391541,
+          -0.003,
+          0.0856857
+        ],
+        "rpy": [
+          0.0,
+          -0.314159,
+          -3.14159
+        ]
+      },
+      "axis": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "limitsRad": [
+        0.0,
+        1.5708
+      ],
+      "nominalDeg": [
+        0.0,
+        90.00021
+      ],
+      "mimic": null
+    },
+    {
+      "key": "pinky_right_stretch",
+      "urdfJoint": "dof_pinky_right_stretch",
+      "type": "revolute",
+      "origin": {
+        "xyz": [
+          -0.0391541,
+          -0.003,
+          0.0856857
+        ],
+        "rpy": [
+          0.0,
+          0.314159,
+          -3.14159
+        ]
+      },
+      "axis": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "limitsRad": [
+        0.0,
+        1.5708
+      ],
+      "nominalDeg": [
+        0.0,
+        90.00021
+      ],
+      "mimic": null
+    },
+    {
+      "key": "ring_left_stretch",
+      "urdfJoint": "dof_ring_left_stretch",
+      "type": "revolute",
+      "origin": {
+        "xyz": [
+          0.0143516,
+          -0.003,
+          0.096355
+        ],
+        "rpy": [
+          0.0,
+          -0.174533,
+          -3.14159
+        ]
+      },
+      "axis": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "limitsRad": [
+        0.0,
+        1.5708
+      ],
+      "nominalDeg": [
+        0.0,
+        90.00021
+      ],
+      "mimic": null
+    },
+    {
+      "key": "ring_right_stretch",
+      "urdfJoint": "dof_ring_right_stretch",
+      "type": "revolute",
+      "origin": {
+        "xyz": [
+          -0.0143516,
+          -0.003,
+          0.096355
+        ],
+        "rpy": [
+          0.0,
+          0.174533,
+          -3.14159
+        ]
+      },
+      "axis": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "limitsRad": [
+        0.0,
+        1.5708
+      ],
+      "nominalDeg": [
+        0.0,
+        90.00021
+      ],
+      "mimic": null
+    },
+    {
+      "key": "shoulder_horizontal_left",
+      "urdfJoint": "dof_shoulder_horizontal_left",
+      "type": "revolute",
+      "origin": {
+        "xyz": [
+          0.065,
+          0.0,
+          -0.0372
+        ],
+        "rpy": [
+          1.5708,
+          0.0,
+          0.0
+        ]
+      },
+      "axis": [
+        0.0,
+        -1.0,
+        0.0
+      ],
+      "limitsRad": [
+        0.0,
+        3.14159
+      ],
+      "nominalDeg": [
+        0.0,
+        179.999848
+      ],
+      "mimic": null
+    },
+    {
+      "key": "shoulder_horizontal_right",
+      "urdfJoint": "dof_shoulder_horizontal_right",
+      "type": "revolute",
+      "origin": {
+        "xyz": [
+          0.065,
+          0.0,
+          -0.0372
+        ],
+        "rpy": [
+          1.5708,
+          0.0,
+          3.14159
+        ]
+      },
+      "axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "limitsRad": [
+        0.0,
+        3.14159
+      ],
+      "nominalDeg": [
+        0.0,
+        179.999848
+      ],
+      "mimic": null
+    },
+    {
+      "key": "shoulder_vertical_left",
+      "urdfJoint": "dof_shoulder_vertical_left",
+      "type": "revolute",
+      "origin": {
+        "xyz": [
+          0.0,
+          0.161,
+          0.0
+        ],
+        "rpy": [
+          -1.5708,
+          0.0,
+          1.5708
+        ]
+      },
+      "axis": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "limitsRad": [
+        0.0,
+        3.14159
+      ],
+      "nominalDeg": [
+        0.0,
+        179.999848
+      ],
+      "mimic": null
+    },
+    {
+      "key": "shoulder_vertical_right",
+      "urdfJoint": "dof_shoulder_vertical_right",
+      "type": "revolute",
+      "origin": {
+        "xyz": [
+          0.0,
+          -0.161,
+          0.0
+        ],
+        "rpy": [
+          1.5708,
+          0.0,
+          -1.5708
+        ]
+      },
+      "axis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "limitsRad": [
+        0.0,
+        3.14159
+      ],
+      "nominalDeg": [
+        0.0,
+        179.999848
+      ],
+      "mimic": null
+    },
+    {
+      "key": "thumb_left_opposition",
+      "urdfJoint": "dof_thumb_left_opposition",
+      "type": "revolute",
+      "origin": {
+        "xyz": [
+          -0.0246013,
+          -0.0018,
+          0.0291072
+        ],
+        "rpy": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "axis": [
+        -0.228571,
+        0.0,
+        0.973527
+      ],
+      "limitsRad": [
+        0.0,
+        2.0944
+      ],
+      "nominalDeg": [
+        0.0,
+        120.000281
+      ],
+      "mimic": null
+    },
+    {
+      "key": "thumb_left_stretch",
+      "urdfJoint": "dof_thumb_left_stretch",
+      "type": "revolute",
+      "origin": {
+        "xyz": [
+          -0.025055,
+          0.0,
+          -0.00580543
+        ],
+        "rpy": [
+          1.63553,
+          0.522691,
+          -1.53845
+        ]
+      },
+      "axis": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "limitsRad": [
+        0.0,
+        1.5708
+      ],
+      "nominalDeg": [
+        0.0,
+        90.00021
+      ],
+      "mimic": null
+    },
+    {
+      "key": "thumb_right_opposition",
+      "urdfJoint": "dof_thumb_right_opposition",
+      "type": "revolute",
+      "origin": {
+        "xyz": [
+          0.0246013,
+          -0.0018,
+          0.0291072
+        ],
+        "rpy": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "axis": [
+        -0.228571,
+        0.0,
+        -0.973527
+      ],
+      "limitsRad": [
+        0.0,
+        2.0944
+      ],
+      "nominalDeg": [
+        0.0,
+        120.000281
+      ],
+      "mimic": null
+    },
+    {
+      "key": "thumb_right_stretch",
+      "urdfJoint": "dof_thumb_right_stretch",
+      "type": "revolute",
+      "origin": {
+        "xyz": [
+          0.025055,
+          0.0,
+          -0.00580543
+        ],
+        "rpy": [
+          1.63553,
+          -0.522691,
+          1.53845
+        ]
+      },
+      "axis": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "limitsRad": [
+        0.0,
+        1.5708
+      ],
+      "nominalDeg": [
+        0.0,
+        90.00021
+      ],
+      "mimic": null
+    },
+    {
+      "key": "tilt_forward_motor",
+      "urdfJoint": "dof_tilt_forward_motor",
+      "type": "revolute",
+      "origin": {
+        "xyz": [
+          -0.0415,
+          -0.048,
+          0.026
+        ],
+        "rpy": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "axis": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "limitsRad": [
+        -0.785398,
+        0.785398
+      ],
+      "nominalDeg": [
+        -44.999991,
+        44.999991
+      ],
+      "mimic": null
+    },
+    {
+      "key": "turn_head_motor",
+      "urdfJoint": "dof_turn_head_motor",
+      "type": "revolute",
+      "origin": {
+        "xyz": [
+          0.0,
+          0.0,
+          0.1415
+        ],
+        "rpy": [
+          0.0,
+          0.0,
+          1.5708
+        ]
+      },
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "limitsRad": [
+        -1.5708,
+        1.5708
+      ],
+      "nominalDeg": [
+        -90.00021,
+        90.00021
+      ],
+      "mimic": null
+    },
+    {
+      "key": "upper_arm_left_rotation",
+      "urdfJoint": "dof_upper_arm_left_rotation",
+      "type": "revolute",
+      "origin": {
+        "xyz": [
+          0.0,
+          0.0372,
+          -0.12615
+        ],
+        "rpy": [
+          0.0,
+          0.0,
+          1.5708
+        ]
+      },
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "limitsRad": [
+        -1.5708,
+        1.5708
+      ],
+      "nominalDeg": [
+        -90.00021,
+        90.00021
+      ],
+      "mimic": null
+    },
+    {
+      "key": "upper_arm_right_rotation",
+      "urdfJoint": "dof_upper_arm_right_rotation",
+      "type": "revolute",
+      "origin": {
+        "xyz": [
+          0.0,
+          0.0372,
+          -0.12615
+        ],
+        "rpy": [
+          0.0,
+          0.0,
+          1.5708
+        ]
+      },
+      "axis": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "limitsRad": [
+        -1.5708,
+        1.5708
+      ],
+      "nominalDeg": [
+        -90.00021,
+        90.00021
+      ],
+      "mimic": null
+    },
+    {
+      "key": "wrist_left",
+      "urdfJoint": "dof_wrist_left",
+      "type": "revolute",
+      "origin": {
+        "xyz": [
+          0.0,
+          0.0,
+          -0.1694
+        ],
+        "rpy": [
+          3.14159,
+          0.0,
+          1.5708
+        ]
+      },
+      "axis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "limitsRad": [
+        -0.523599,
+        0.523599
+      ],
+      "nominalDeg": [
+        -30.000013,
+        30.000013
+      ],
+      "mimic": null
+    },
+    {
+      "key": "wrist_right",
+      "urdfJoint": "dof_wrist_right",
+      "type": "revolute",
+      "origin": {
+        "xyz": [
+          0.0,
+          0.0,
+          -0.1694
+        ],
+        "rpy": [
+          3.14159,
+          0.0,
+          -1.5708
+        ]
+      },
+      "axis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "limitsRad": [
+        -0.523599,
+        0.523599
+      ],
+      "nominalDeg": [
+        -30.000013,
+        30.000013
+      ],
+      "mimic": null
+    }
+  ],
+  "followers": [
+    {
+      "urdfJoint": "dof_index_left_stretch_pip",
+      "follows": "dof_index_left_stretch",
+      "multiplier": 0.7222222222222222,
+      "ratio": "13/18",
+      "offset": 0.0
+    },
+    {
+      "urdfJoint": "dof_index_left_stretch_dip",
+      "follows": "dof_index_left_stretch",
+      "multiplier": 0.4444444444444444,
+      "ratio": "8/18",
+      "offset": 0.0
+    },
+    {
+      "urdfJoint": "dof_index_right_stretch_pip",
+      "follows": "dof_index_right_stretch",
+      "multiplier": 0.7222222222222222,
+      "ratio": "13/18",
+      "offset": 0.0
+    },
+    {
+      "urdfJoint": "dof_index_right_stretch_dip",
+      "follows": "dof_index_right_stretch",
+      "multiplier": 0.4444444444444444,
+      "ratio": "8/18",
+      "offset": 0.0
+    },
+    {
+      "urdfJoint": "dof_middle_left_stretch_pip",
+      "follows": "dof_middle_left_stretch",
+      "multiplier": 0.7222222222222222,
+      "ratio": "13/18",
+      "offset": 0.0
+    },
+    {
+      "urdfJoint": "dof_middle_left_stretch_dip",
+      "follows": "dof_middle_left_stretch",
+      "multiplier": 0.4444444444444444,
+      "ratio": "8/18",
+      "offset": 0.0
+    },
+    {
+      "urdfJoint": "dof_middle_right_stretch_pip",
+      "follows": "dof_middle_right_stretch",
+      "multiplier": 0.7222222222222222,
+      "ratio": "13/18",
+      "offset": 0.0
+    },
+    {
+      "urdfJoint": "dof_middle_right_stretch_dip",
+      "follows": "dof_middle_right_stretch",
+      "multiplier": 0.4444444444444444,
+      "ratio": "8/18",
+      "offset": 0.0
+    },
+    {
+      "urdfJoint": "dof_pinky_left_stretch_pip",
+      "follows": "dof_pinky_left_stretch",
+      "multiplier": 0.7222222222222222,
+      "ratio": "13/18",
+      "offset": 0.0
+    },
+    {
+      "urdfJoint": "dof_pinky_left_stretch_dip",
+      "follows": "dof_pinky_left_stretch",
+      "multiplier": 0.4444444444444444,
+      "ratio": "8/18",
+      "offset": 0.0
+    },
+    {
+      "urdfJoint": "dof_pinky_right_stretch_pip",
+      "follows": "dof_pinky_right_stretch",
+      "multiplier": 0.7222222222222222,
+      "ratio": "13/18",
+      "offset": 0.0
+    },
+    {
+      "urdfJoint": "dof_pinky_right_stretch_dip",
+      "follows": "dof_pinky_right_stretch",
+      "multiplier": 0.4444444444444444,
+      "ratio": "8/18",
+      "offset": 0.0
+    },
+    {
+      "urdfJoint": "dof_ring_left_stretch_pip",
+      "follows": "dof_ring_left_stretch",
+      "multiplier": 0.7222222222222222,
+      "ratio": "13/18",
+      "offset": 0.0
+    },
+    {
+      "urdfJoint": "dof_ring_left_stretch_dip",
+      "follows": "dof_ring_left_stretch",
+      "multiplier": 0.4444444444444444,
+      "ratio": "8/18",
+      "offset": 0.0
+    },
+    {
+      "urdfJoint": "dof_ring_right_stretch_pip",
+      "follows": "dof_ring_right_stretch",
+      "multiplier": 0.7222222222222222,
+      "ratio": "13/18",
+      "offset": 0.0
+    },
+    {
+      "urdfJoint": "dof_ring_right_stretch_dip",
+      "follows": "dof_ring_right_stretch",
+      "multiplier": 0.4444444444444444,
+      "ratio": "8/18",
+      "offset": 0.0
+    },
+    {
+      "urdfJoint": "dof_thumb_left_stretch_ip",
+      "follows": null,
+      "multiplier": 0.0,
+      "ratio": "0",
+      "offset": 0.0
+    },
+    {
+      "urdfJoint": "dof_thumb_right_stretch_ip",
+      "follows": null,
+      "multiplier": 0.0,
+      "ratio": "0",
+      "offset": 0.0
+    }
+  ],
+  "stats": {
+    "links": 45,
+    "joints": 44,
+    "driven": 26,
+    "followers": 18
+  }
+}

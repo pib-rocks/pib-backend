@@ -76,10 +76,13 @@ HERMES_CANCEL_POLL_SECONDS = 0.2
 # can never hold a goal open forever.
 HERMES_WAIT_GRACE_SECONDS = 15
 
-# Upper bound for the startup liveness probe. Node construction blocks on it, so
-# it stays short; a failed probe only downgrades hermes personalities to the
-# fallback reply and must never keep the node from starting.
-HERMES_PROBE_TIMEOUT_SECONDS = 5
+# Upper bound for the startup liveness probe. Node construction blocks on it,
+# but a cold ``hermes --version`` takes ~0.57s once warm and much longer while
+# every sibling container hammers boot I/O; the probe is a liveness check, not a
+# latency budget, so it is generous enough not to emit a false alarm (PR-2396).
+# It still stays bounded: a wedged CLI only downgrades hermes personalities to
+# the fallback reply and must never keep the node from starting.
+HERMES_PROBE_TIMEOUT_SECONDS = 15
 
 
 #: A camera frame is far too large for a chat attachment, so an image a tool

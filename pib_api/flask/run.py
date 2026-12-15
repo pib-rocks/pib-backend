@@ -5,7 +5,7 @@ from werkzeug.exceptions import MethodNotAllowed, UnprocessableEntity
 
 from app.app import app, db
 from controller import error_handler
-from service import motor_service, pose_service, program_service
+from service import joint_api_service, motor_service, pose_service, program_service
 from service.smart_home_service import SmartHomeValidationError
 
 app.register_error_handler(ValidationError, error_handler.handle_bad_request_error)
@@ -42,6 +42,9 @@ app.register_error_handler(
 )
 app.register_error_handler(
     SmartHomeValidationError, error_handler.handle_invalid_request_error
+)
+app.register_error_handler(
+    joint_api_service.JointApiError, error_handler.handle_joint_api_error
 )
 
 

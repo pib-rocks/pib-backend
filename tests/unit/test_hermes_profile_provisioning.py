@@ -127,7 +127,20 @@ def test_ensure_profile_creates_profile_with_canonical_factory(
         }
     ]
     with open(os.path.join(pdir, "SOUL.md"), encoding="utf-8") as fh:
-        assert fh.read() == build_default_soul_text("pib", "Du bist pib.")
+        # PR-2424: a supplied identity is written verbatim.
+        assert fh.read() == "Du bist pib.\n"
+
+
+def test_ensure_profile_seeds_the_default_identity_for_a_blank_soul(
+    tmp_path, monkeypatch, canonical_profile_factory
+):
+    """Without an identity the templated default still applies (PR-2424)."""
+    monkeypatch.setenv("PIB_HERMES_PROFILES_DIR", str(tmp_path))
+
+    pdir = ensure_profile("p-9", soul_text="", personality_name="Eva")
+
+    with open(os.path.join(pdir, "SOUL.md"), encoding="utf-8") as fh:
+        assert fh.read() == build_default_soul_text("Eva")
 
 
 def test_ensure_profile_survives_a_factory_without_clone_channels(
@@ -201,7 +214,8 @@ def test_ensure_profile_is_idempotent_when_present(
 
     assert len(canonical_profile_factory) == 1
     with open(os.path.join(pdir, "SOUL.md"), encoding="utf-8") as fh:
-        assert fh.read() == build_default_soul_text("pib", "Du bist pib.")
+        # PR-2424: a supplied identity is written verbatim.
+        assert fh.read() == "Du bist pib.\n"
 
 
 def test_ensure_profile_surfaces_unavailable_factory_without_writing_profile(
@@ -224,7 +238,8 @@ def test_ensure_profile_copies_base_credentials_with_factory(
     pdir = ensure_profile("p-9", soul_text="Du bist pib.")
 
     with open(os.path.join(pdir, "SOUL.md"), encoding="utf-8") as fh:
-        assert fh.read() == build_default_soul_text("pib", "Du bist pib.")
+        # PR-2424: a supplied identity is written verbatim.
+        assert fh.read() == "Du bist pib.\n"
     with open(os.path.join(pdir, ".env"), encoding="utf-8") as fh:
         assert fh.read() == BASE_ENV
     cfg = _load_profile_config(pdir)

@@ -19,6 +19,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import glob
+import hashlib
 import importlib
 import inspect
 import io
@@ -127,12 +128,20 @@ class _CachedAgent:
         agent,
         settings: tuple,
         key_token: str,
+        fingerprint: str = "",
+        persistence=None,
     ):
         self.agent = agent
         self.settings = settings
         # The store key this agent was built with. Compared, never logged.
         # A later turn whose store key differs builds a new agent.
         self.key_token = key_token
+        # The SOUL.md/memories/MEMORY.md fingerprint the agent was built over.
+        # A later turn that sees different prompt sources rebuilds it (PR-2418).
+        self.fingerprint = fingerprint
+        # The writable Hermes store handle the agent reads its prompt-refresh
+        # epoch through. Owned by this entry, released with it.
+        self.persistence = persistence
         self.lock = threading.Lock()
 
 
@@ -198,6 +207,236 @@ _session_db_lock = threading.Lock()
 def session_id_for_chat(chat_id: str) -> str:
     """Hermes session id backing one pib chat."""
     return f"{SESSION_ID_PREFIX}{chat_id}"
+
+
+# The files Hermes folds into a session's system prompt and then freezes for the
+# life of the session. Editing either one has to reach a warm agent (PR-2418).
+PROMPT_SOURCE_FILES = ("SOUL.md", "memories/MEMORY.md")
+
+
+def prompt_source_paths(profile_dir: str) -> list[str]:
+    """The prompt-source files of one profile home, in a stable order."""
+    return [os.path.join(profile_dir, relative) for relative in PROMPT_SOURCE_FILES]
+
+
+def prompt_source_fingerprint(profile_dir: str) -> str:
+    """Digest of the prompt sources under one profile home.
+
+    ``SOUL.md`` and ``memories/MEMORY.md`` are what Hermes builds a session's
+    system prompt from and then keeps verbatim, so a warm agent built before an
+    edit must not answer with the old text. The digest covers each file's
+    relative name, nanosecond mtime, size and content hash: an edit changes it
+    even when the size stays the same, and creating or deleting a file changes
+    it too. A missing file is recorded as missing rather than raising, so a
+    profile without a MEMORY.md yet gets a stable fingerprint of its own.
+    """
+    digest = hashlib.sha256()
+    for relative in PROMPT_SOURCE_FILES:
+        path = os.path.join(profile_dir, relative)
+        digest.update(relative.encode("utf-8") + b"\0")
+        try:
+            stat = os.stat(path)
+        except OSError:
+            digest.update(b"missing\0")
+            continue
+        digest.update(f"{stat.st_mtime_ns}:{stat.st_size}".encode("ascii") + b"\0")
+        try:
+            with open(path, "rb") as handle:
+                digest.update(hashlib.sha256(handle.read()).digest())
+        except OSError:
+            digest.update(b"unreadable\0")
+    return digest.hexdigest()
+
+
+def _open_prompt_persistence(profile_dir: str):
+    """A writable Hermes persistence handle on one profile's store, or None.
+
+    This is the handle the turn's agent is given as ``persistence=``: Hermes'
+    ``agent/prompt_refresh.py`` reads the refresh epoch through
+    ``agent_interface(agent)``, which needs a writer's handle beside the store.
+    ``hermes_state.SessionDB`` (the daemon's history store) does not carry
+    ``prompt_refresh_epoch``, so the store is also opened through
+    ``persistence_assembly``. Both resolve the same process-shared backend, so
+    the epoch one write records is the epoch the other reads.
+    """
+    try:
+        from persistence_assembly import open_persistence, profile_scope
+
+        return open_persistence(profile_scope(home=Path(profile_dir)))
+    except Exception as exc:
+        logging.debug(
+            "no Hermes persistence handle for %s: %s", profile_dir, exc, exc_info=True
+        )
+        return None
+
+
+def request_prompt_refresh(profile_dir: str, *, reason: str = "", handle=None) -> int:
+    """Ask Hermes to rebuild the frozen prompts of one profile's sessions.
+
+    Records a refresh epoch in the profile's store. Every continuing session
+    compares it with the epoch stamped into its stored prompt on its next turn
+    and rebuilds once, keeping its history, its session id and its tools[] pin.
+    Returns the epoch, or 0 when no store could be opened or the write failed.
+    """
+    label = os.path.basename(profile_dir.rstrip(os.sep))
+    owned = handle is None
+    if owned:
+        handle = _open_prompt_persistence(profile_dir)
+    if handle is None:
+        logging.info(
+            "prompt refresh not requested profile=%s (no persistence store): %s",
+            label,
+            reason,
+        )
+        return 0
+    try:
+        epoch = handle.sessions.request_prompt_refresh()
+    except Exception as exc:
+        logging.warning("prompt refresh request failed profile=%s: %s", label, exc)
+        return 0
+    finally:
+        if owned:
+            try:
+                handle.close()
+            except Exception:
+                logging.debug("could not close the refresh handle", exc_info=True)
+    logging.info(
+        "prompt refresh requested profile=%s epoch=%s reason=%s", label, epoch, reason
+    )
+    return epoch
+
+
+# Where the last composed-prompt fingerprint of a profile is remembered. It lives
+# in the profile's own store so a daemon restart still notices an edit that landed
+# while it was down, and so two homes never look at each other's value.
+PROMPT_FINGERPRINT_META_KEY = "pib.prompt_source_fingerprint"
+
+
+def _remembered_fingerprint(handle) -> str:
+    try:
+        value = handle.state_meta.get(PROMPT_FINGERPRINT_META_KEY)
+    except Exception:
+        logging.debug("could not read the stored prompt fingerprint", exc_info=True)
+        return ""
+    return value if isinstance(value, str) else ""
+
+
+def _remember_fingerprint(handle, fingerprint: str) -> None:
+    try:
+        handle.state_meta.set(PROMPT_FINGERPRINT_META_KEY, fingerprint)
+    except Exception:
+        logging.debug("could not store the prompt fingerprint", exc_info=True)
+
+
+def _refresh_prompt_sources_if_changed(
+    profile_dir: str,
+    previous: Optional["_CachedAgent"],
+    fingerprint: str,
+    handle=None,
+) -> int:
+    """Rebuild request for a home whose SOUL.md/MEMORY.md changed since it was read.
+
+    Two changes are recognised: a warm agent of this process built over another
+    fingerprint, and a fingerprint an earlier process left in the profile's
+    store (an edit while the daemon was down). Either records a Hermes refresh
+    epoch and stores the fingerprint that now applies, so the next unchanged
+    turn sees nothing to do. Returns the recorded epoch, 0 when nothing changed
+    or no store answered.
+    """
+    label = os.path.basename(profile_dir.rstrip(os.sep))
+    owned = handle is None
+    if owned:
+        handle = _open_prompt_persistence(profile_dir)
+
+    if previous is not None and previous.fingerprint != fingerprint:
+        reason = "soul or memory changed"
+        change = f"{previous.fingerprint[:12]} -> {fingerprint[:12]}"
+    elif handle is not None:
+        remembered = _remembered_fingerprint(handle)
+        if not remembered or remembered == fingerprint:
+            # First agent this profile ever built here, or nothing changed.
+            _remember_fingerprint(handle, fingerprint)
+            if owned:
+                _close_store_handle(handle)
+            return 0
+        reason = "soul or memory changed while no agent was warm"
+        change = f"{remembered[:12]} -> {fingerprint[:12]}"
+    else:
+        if owned:
+            _close_store_handle(handle)
+        return 0
+
+    logging.info(
+        "prompt sources changed profile=%s (%s); rebuilding the warm agent and "
+        "refreshing stored prompts",
+        label,
+        change,
+    )
+    epoch = request_prompt_refresh(profile_dir, reason=reason, handle=handle)
+    if handle is not None:
+        _remember_fingerprint(handle, fingerprint)
+    if owned:
+        _close_store_handle(handle)
+    return epoch
+
+
+def _close_store_handle(handle) -> None:
+    close = getattr(handle, "close", None)
+    if callable(close):
+        try:
+            close()
+        except Exception:
+            logging.debug("could not close the agent store handle", exc_info=True)
+
+
+def prompt_refresh_epoch_for_agent(agent) -> int:
+    """The refresh epoch the agent's own store reports for its current session.
+
+    Mirrors Hermes' ``agent.prompt_refresh.requested_epoch``: the epoch is read
+    through the agent's storage interface handle (``persistence``) when it has
+    one beside its store, and through the store itself otherwise. Zero means no
+    refresh was requested, which is the unchanged-turn case.
+    """
+    session_id = getattr(agent, "session_id", None)
+    if not session_id:
+        return 0
+    real = _hermes_requested_epoch()
+    if real is not None:
+        return real(agent)
+    # Hermes is not importable here (outside the daemon image): the same read,
+    # spelled out against the storage interface the agent was given.
+    store = getattr(agent, "persistence", None)
+    handle = (
+        store
+        if store is not None
+        and getattr(agent, "_session_db", None) is not None
+        and not getattr(store, "read_only", False)
+        else None
+    )
+    reader = getattr(getattr(handle, "sessions", None), "prompt_refresh_epoch", None)
+    if not callable(reader):
+        reader = getattr(
+            getattr(agent, "_session_db", None), "prompt_refresh_epoch", None
+        )
+    if not callable(reader):
+        return 0
+    try:
+        epoch = reader(session_id)
+    except Exception:
+        logging.debug(
+            "prompt refresh epoch read failed for session %s", session_id, exc_info=True
+        )
+        return 0
+    return epoch if isinstance(epoch, int) else 0
+
+
+def _hermes_requested_epoch():
+    """Hermes' own epoch reader, when its source is importable here, else None."""
+    try:
+        from agent.prompt_refresh import requested_epoch
+    except Exception:
+        return None
+    return requested_epoch
 
 
 def _profile_layout(personality_id: str) -> dict:
@@ -547,12 +786,11 @@ def ensure_profile_home(
     """
     from pib_hermes_config import (
         align_profile_ownership,
+        compose_soul_text,
         profile_dir_for,
         profile_name_for,
         provider_for_profile,
-        strip_mcp_tools_soul_section,
     )
-    from pib_hermes_config.channel import personality_system_prompt
     from public_api_client.hermes_agent_client import motion_model_prompt_for_profile
     from public_api_client.hermes_agent_client import _ensure_mcp_servers_pib
 
@@ -660,28 +898,13 @@ def ensure_profile_home(
             created = True
 
     robot_context = motion_model_prompt_for_profile()
-    custom = strip_mcp_tools_soul_section(soul_text or "").strip()
-    if custom.startswith("Du bist der humanoide Roboter") or custom.startswith(
-        "Du bist pib,"
-    ):
-        soul = personality_system_prompt(
-            soul_text=custom,
-            robot_context=robot_context,
-            trailing_newline=True,
-        )
-    elif custom:
-        soul = personality_system_prompt(
-            personality_name=personality_name or "pib",
-            custom_description=custom,
-            robot_context=robot_context,
-            trailing_newline=True,
-        )
-    else:
-        soul = personality_system_prompt(
-            personality_name=personality_name or "pib",
-            robot_context=robot_context,
-            trailing_newline=True,
-        )
+    # One composer, shared with the flask API's soul_service.write_soul(): an edit
+    # through the API and a later provisioning pass must produce identical bytes.
+    soul = compose_soul_text(
+        soul_text=soul_text,
+        personality_name=personality_name,
+        robot_context=robot_context,
+    )
     soul_path = os.path.join(profile_dir, "SOUL.md")
     with open(soul_path, "w", encoding="utf-8") as fh:
         fh.write(soul)
@@ -1050,13 +1273,25 @@ def _close_agent(agent) -> None:
             logging.debug("could not close evicted Hermes agent", exc_info=True)
 
 
+def _retire_cached(entry: "_CachedAgent") -> None:
+    """Close one cached agent and release the store handle it was given."""
+    _close_agent(entry.agent)
+    handle = getattr(entry, "persistence", None)
+    close = getattr(handle, "close", None)
+    if callable(close):
+        try:
+            close()
+        except Exception:
+            logging.debug("could not close the agent store handle", exc_info=True)
+
+
 def clear_agent_cache() -> None:
     """Close and remove all process-local chat agents (primarily for shutdown/tests)."""
     with _agent_cache_lock:
         entries = list(_agent_cache.values())
         _agent_cache.clear()
     for entry in entries:
-        _close_agent(entry.agent)
+        _retire_cached(entry)
 
     with _session_db_lock:
         stores = list(_session_dbs.values())
@@ -1130,6 +1365,26 @@ def _registered_mcp_tool_count() -> int:
         return 0
 
 
+def _agent_constructor_kwargs(agent_cls, kwargs: dict) -> dict:
+    """Drop keyword arguments this Hermes build's ``AIAgent`` does not accept.
+
+    ``persistence`` is how Hermes 0.27's prompt-refresh path gets its store; an
+    older build that has no such parameter would raise on construction. The
+    signature is inspected once, and a constructor that forwards ``**kwargs``
+    (or cannot be inspected) receives everything.
+    """
+    try:
+        parameters = inspect.signature(agent_cls).parameters
+    except (TypeError, ValueError):
+        return kwargs
+    if any(
+        parameter.kind is inspect.Parameter.VAR_KEYWORD
+        for parameter in parameters.values()
+    ):
+        return kwargs
+    return {name: value for name, value in kwargs.items() if name in parameters}
+
+
 def _agent_for_chat(
     chat_id: str,
     enabled_toolsets: Optional[str],
@@ -1146,6 +1401,11 @@ def _agent_for_chat(
     model rebuilds the agent instead of reusing the pinned one. Chats of the
     same personality share one warm agent; ``_bind_agent_session_for_turn``
     isolates their Hermes sessions per turn.
+
+    The ``SOUL.md``/``memories/MEMORY.md`` fingerprint is part of the key too
+    (PR-2418): a personality edit changes it, which evicts only that home's agent
+    and records a Hermes prompt-refresh request, while an unchanged turn keeps
+    hitting the same warm agent.
     """
     from public_api_client.hermes_agent_client import (
         disabled_toolsets_for_turn,
@@ -1169,59 +1429,97 @@ def _agent_for_chat(
         tool_calling,
     )
     home = _current_home_key()
-    key = (home, settings, provider_key or "")
+    fingerprint = prompt_source_fingerprint(home)
+    key = (home, settings, provider_key or "", fingerprint)
+    previous = None
     with _agent_cache_lock:
         cached = _agent_cache.get(key)
         if cached is not None:
             _agent_cache.move_to_end(key)
             return cached
         for existing_key, existing in list(_agent_cache.items()):
-            if existing_key[0] == home:
-                _agent_cache.pop(existing_key)
-                _close_agent(existing.agent)
+            if existing_key[0] != home:
+                continue
+            if (
+                existing_key[1] == settings
+                and existing_key[2] == (provider_key or "")
+                and existing.fingerprint != fingerprint
+            ):
+                # Same runtime, different prompt sources: the case the refresh
+                # epoch exists for. A model or key change is a different reason.
+                previous = existing
+            _agent_cache.pop(existing_key)
+            _retire_cached(existing)
 
-        construction_started = time.monotonic()
-        # The key is in the environment only for this constructor: that is
-        # when Hermes copies it onto the client. api_key is the same value,
-        # for a constructor that accepts it directly. A key-free route (the
-        # on-device model) is built without either.
-        key_scope = (
-            _provider_key_in_environment(env_vars, provider_key)
-            if provider_key and env_vars
-            else contextlib.nullcontext()
-        )
-        with key_scope:
-            agent = agent_cls(
-                model=model,
-                provider=provider,
-                base_url=base_url,
-                api_key=provider_key,
-                session_db=_shared_session_db(),
-                session_id=None,
-                enabled_toolsets=_toolset_list(enabled_toolsets),
-                disabled_toolsets=_toolset_list(toolsets),
-                max_iterations=max_turns,
-                platform="cli",
-                skip_memory=True,
+        # Hermes' prompt_refresh reads the epoch through this handle; the
+        # deprecated session store alone carries no prompt_refresh_epoch. One
+        # handle serves both the refresh request and the agent that reads it.
+        store_handle = _open_prompt_persistence(home)
+        try:
+            # Recorded before the new agent builds its prompt, so that build
+            # already satisfies the epoch and a session continuing elsewhere
+            # rebuilds exactly once.
+            refresh_epoch = _refresh_prompt_sources_if_changed(
+                home, previous, fingerprint, handle=store_handle
             )
+            construction_started = time.monotonic()
+            # The key is in the environment only for this constructor: that is
+            # when Hermes copies it onto the client. api_key is the same value,
+            # for a constructor that accepts it directly. A key-free route (the
+            # on-device model) is built without either.
+            key_scope = (
+                _provider_key_in_environment(env_vars, provider_key)
+                if provider_key and env_vars
+                else contextlib.nullcontext()
+            )
+            with key_scope:
+                agent = agent_cls(
+                    **_agent_constructor_kwargs(
+                        agent_cls,
+                        dict(
+                            model=model,
+                            provider=provider,
+                            base_url=base_url,
+                            api_key=provider_key,
+                            session_db=_shared_session_db(),
+                            persistence=store_handle,
+                            session_id=None,
+                            enabled_toolsets=_toolset_list(enabled_toolsets),
+                            disabled_toolsets=_toolset_list(toolsets),
+                            max_iterations=max_turns,
+                            platform="cli",
+                            skip_memory=True,
+                        ),
+                    )
+                )
+        except BaseException:
+            _close_store_handle(store_handle)
+            raise
         mcp_tools = _registered_mcp_tool_count()
         cause = _mcp_agent_build_without_tools_cause
         if mcp_tools == 0 and cause:
             logging.warning("constructing without MCP tools: %s", cause)
         logging.info(
             "[PERF_TRACE] HERMES_AGENT_CONSTRUCTED home=%s model=%s "
-            "elapsed_ms=%.2f mcp_tools=%d",
+            "elapsed_ms=%.2f mcp_tools=%d refresh_epoch=%s",
             _current_home_key(),
             model,
             (time.monotonic() - construction_started) * 1000.0,
             mcp_tools,
+            refresh_epoch,
         )
-        cached = _CachedAgent(agent, settings, provider_key or "")
+        cached = _CachedAgent(
+            agent,
+            settings,
+            provider_key or "",
+            fingerprint,
+            persistence=store_handle,
+        )
         _agent_cache[key] = cached
 
         while len(_agent_cache) > DEFAULT_AGENT_CACHE_SIZE:
             _evicted_key, evicted = _agent_cache.popitem(last=False)
-            _close_agent(evicted.agent)
+            _retire_cached(evicted)
         return cached
 
 
@@ -2182,20 +2480,67 @@ def _fetch_personalities_from_api() -> list[dict]:
     return items if isinstance(items, list) else []
 
 
+# Siblings of flask-app start 15-20s before it finishes Alembic + Gunicorn, so a
+# single refused connection at daemon start must not disable pre-warming for the
+# life of the process (PR-2396). Retrying is bounded: ~24s of backoff.
+PREWARM_RESOLVE_ATTEMPTS = 12
+PREWARM_RESOLVE_RETRY_DELAY_SECONDS = 2.0
+
+# Errors that mean "flask-app is not up yet", as opposed to an answer that says
+# there is nothing to warm: ConnectionRefusedError is an OSError.
+_TRANSIENT_FETCH_ERRORS = (URLError, OSError, TimeoutError)
+
+
 def resolve_prewarm_personality_id(
     *,
     fetch_personalities: Optional[Callable[[], list[dict]]] = None,
+    attempts: int = PREWARM_RESOLVE_ATTEMPTS,
+    retry_delay: float = PREWARM_RESOLVE_RETRY_DELAY_SECONDS,
+    sleep_fn: Callable[[float], None] = time.sleep,
 ) -> Optional[str]:
-    """Personality whose agent is constructed at daemon start."""
+    """Personality whose agent is constructed at daemon start.
+
+    The flask API is a sibling container that may still be migrating, so a
+    transient connection failure is retried up to ``attempts`` times with
+    ``retry_delay`` between tries. An empty list is an answer, not a failure, and
+    is never retried.
+    """
     explicit = os.environ.get(PREWARM_PERSONALITY_ENV, "").strip()
     if explicit:
         return explicit
     loader = fetch_personalities or _fetch_personalities_from_api
-    try:
-        personalities = loader()
-    except (URLError, OSError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
-        logging.info("hermes pre-warm: could not list personalities (%s)", exc)
-        return None
+    total_attempts = max(1, attempts)
+    personalities: list[dict] = []
+    for attempt in range(1, total_attempts + 1):
+        try:
+            personalities = loader()
+        except _TRANSIENT_FETCH_ERRORS as exc:
+            if attempt >= total_attempts:
+                logging.info(
+                    "hermes pre-warm: could not list personalities after "
+                    "%s attempt(s) (%s)",
+                    attempt,
+                    exc,
+                )
+                return None
+            logging.info(
+                "hermes pre-warm: personalities unavailable on attempt "
+                "%s/%s (%s); retrying in %ss",
+                attempt,
+                total_attempts,
+                exc,
+                retry_delay,
+            )
+            if retry_delay > 0:
+                sleep_fn(retry_delay)
+            continue
+        except (ValueError, json.JSONDecodeError) as exc:
+            # A malformed answer is not a startup race; retrying cannot fix it.
+            logging.info("hermes pre-warm: could not list personalities (%s)", exc)
+            return None
+        if attempt > 1:
+            logging.info("hermes pre-warm: personalities listed on attempt %s", attempt)
+        break
     for row in personalities:
         if not isinstance(row, dict):
             continue
@@ -2413,14 +2758,24 @@ def serve_forever(
     port: Optional[int] = None,
     turn_runner: Optional[TurnRunner] = None,
 ) -> None:
-    """Block serving HTTP until interrupted."""
+    """Block serving HTTP until interrupted.
+
+    The pre-warm runs in a background daemon thread so the socket is served
+    immediately: resolving the default personality retries while flask-app is
+    still migrating, and binding the port must not wait for those retries
+    (PR-2396). Same shape as ``start_daemon``.
+    """
     server = create_server(host=host, port=port, turn_runner=turn_runner)
     logging.info(
         "hermes daemon listening on http://%s:%s",
         server.server_address[0],
         server.server_address[1],
     )
-    prewarm_default_agent_at_start()
+    threading.Thread(
+        target=prewarm_default_agent_at_start,
+        name="hermes-prewarm",
+        daemon=True,
+    ).start()
     try:
         server.serve_forever()
     finally:

@@ -1,8 +1,22 @@
 """Colour branch field capture extracted from CameraNode."""
 
+from urllib.error import HTTPError, URLError
+
 from . import stereo as stereo
 
 from .parsed_detections import published_field
+
+# flask-app migrates and starts Gunicorn ~15-20s after this node on a fresh
+# boot, so one refused request must not pin the whole session to defaults
+# (PR-2396). Retrying is bounded, like the bricklet load retry.
+CAMERA_SETTINGS_MAX_ATTEMPTS = 10
+CAMERA_SETTINGS_RETRY_DELAY_SECONDS = 2.0
+CAMERA_SETTINGS_REQUEST_TIMEOUT_SECONDS = 2.0
+
+# "flask-app is not up yet" - as opposed to a 4xx answer about the settings
+# themselves, which retrying cannot change. URLError and TimeoutError are
+# OSError subclasses but are named for the reader.
+_TRANSIENT_SETTINGS_ERRORS = (URLError, OSError, TimeoutError)
 
 
 class BranchCaptureMixin:
@@ -311,19 +325,62 @@ class BranchCaptureMixin:
                 f"Colour branch field capture failed: {type(exc).__name__}: {exc}"
             )
 
-    def _load_startup_camera_settings(self):
-        """Load persisted camera settings from Flask on startup (PR-2140)."""
+    def _load_startup_camera_settings(
+        self,
+        *,
+        max_attempts: int = CAMERA_SETTINGS_MAX_ATTEMPTS,
+        retry_delay: float = CAMERA_SETTINGS_RETRY_DELAY_SECONDS,
+    ):
+        """Load persisted camera settings from Flask on startup (PR-2140).
+
+        On a fresh boot this node starts ~15-20s before ``flask-app`` finishes
+        Alembic and Gunicorn, so a refused connection is retried boundedly
+        instead of pinning the session to defaults (PR-2396). Retrying stops as
+        soon as Flask answers: an error that is not transient, or a malformed
+        answer, falls back to the defaults immediately.
+        """
         base_url = stereo.os.environ.get("FLASK_API_BASE_URL", "").strip().rstrip("/")
         if not base_url:
             return
-        try:
-            with stereo.urlopen(f"{base_url}/camera-settings", timeout=2.0) as resp:
-                data = stereo.json.loads(resp.read().decode("utf-8"))
-        except Exception as exc:
-            self.get_logger().warning(
-                f"Startup camera settings unavailable from {base_url}: {exc}; using defaults."
-            )
-            return
+        attempts = max(1, max_attempts)
+        data = None
+        for attempt in range(1, attempts + 1):
+            try:
+                with stereo.urlopen(
+                    f"{base_url}/camera-settings",
+                    timeout=CAMERA_SETTINGS_REQUEST_TIMEOUT_SECONDS,
+                ) as resp:
+                    data = stereo.json.loads(resp.read().decode("utf-8"))
+            except HTTPError as exc:
+                # Flask answered and rejected the request; a retry gets the
+                # same answer, so fall back now instead of 20s from now.
+                self.get_logger().warning(
+                    f"Startup camera settings unavailable from {base_url}: "
+                    f"{exc}; using defaults."
+                )
+                return
+            except _TRANSIENT_SETTINGS_ERRORS as exc:
+                if attempt >= attempts:
+                    self.get_logger().warning(
+                        f"Startup camera settings unavailable from {base_url} "
+                        f"after {attempt} attempt(s): {exc}; using defaults."
+                    )
+                    return
+                if retry_delay > 0:
+                    stereo.time.sleep(retry_delay)
+                continue
+            except Exception as exc:
+                self.get_logger().warning(
+                    f"Startup camera settings unavailable from {base_url}: "
+                    f"{exc}; using defaults."
+                )
+                return
+            if attempt > 1:
+                self.get_logger().info(
+                    f"Startup camera settings loaded from {base_url} "
+                    f"on attempt {attempt}"
+                )
+            break
         if not isinstance(data, dict):
             return
         res_x = data.get("resX")
@@ -495,6 +552,95 @@ class BranchCaptureMixin:
         msg.format = "jpeg"
         msg.data = list(jpeg_bytes)
         pub.publish(msg)
+
+    def _capture_color_frame(self, now: float) -> bool:
+        """Drain at most one colour packet and refresh the cached frame.
+
+        Extracted from the timer tick so ``/get_camera_image`` can refresh the
+        cache itself when idle throttling (or a fresh pipeline) left it empty.
+        Returns ``True`` when a packet was consumed, i.e. the cache now holds a
+        newer frame.
+        """
+
+        if not self.queue:
+            return False
+        image_rgb = self._pending_color_packet
+        self._pending_color_packet = None
+        if image_rgb is None:
+            image_rgb = self.queue.tryGet()
+        if image_rgb is None:
+            return False
+        self._last_idle_frame_monotonic = now
+        self._preview_packet = image_rgb
+        jpeg_bytes = self._extract_packet_jpeg(image_rgb)
+        if jpeg_bytes is not None:
+            self.current_jpeg_bytes = jpeg_bytes
+            self.current_frame = None
+            self.current_source_size = self._published_frame_size()
+            if getattr(self, "mjpeg_buffer", None) is not None:
+                self.mjpeg_buffer.publish(jpeg_bytes)
+            self._publish_compressed_image(jpeg_bytes)
+            if self.hand_decoder_queue is not None:
+                self._count_hand_stage("colour_isp")
+            if self.imitation_queue is not None:
+                self._count_imitation_stage("colour_isp")
+            self.publish_face_center(None)
+            return True
+        frame = image_rgb.getCvFrame()
+        self.current_source_size = (frame.shape[1], frame.shape[0])
+        if (
+            frame.shape[1] != self.preview_width
+            or frame.shape[0] != self.preview_height
+        ):
+            frame = stereo.cv2.resize(frame, (self.preview_width, self.preview_height))
+        self.current_frame = frame
+        self.current_jpeg_bytes = b""
+        if self.hand_decoder_queue is not None:
+            self._count_hand_stage("colour_isp")
+        if self.imitation_queue is not None:
+            self._count_imitation_stage("colour_isp")
+        self.publish_face_center(frame)
+        if (
+            getattr(self, "compressed_publisher_", None) is not None
+            and self.compressed_publisher_.get_subscription_count() > 0
+        ):
+            ok, buf = stereo.cv2.imencode(
+                ".jpg",
+                frame,
+                [int(stereo.cv2.IMWRITE_JPEG_QUALITY), self.quality_factor],
+            )
+            if ok:
+                raw_jpeg = bytes(buf)
+                self.current_jpeg_bytes = raw_jpeg
+                if getattr(self, "mjpeg_buffer", None) is not None:
+                    self.mjpeg_buffer.publish(raw_jpeg)
+                self._publish_compressed_image(raw_jpeg)
+        return True
+
+    def _refresh_camera_frame_for_service(self, now: float) -> None:
+        """Populate the colour cache before answering ``/get_camera_image``.
+
+        ``timer_callback`` and the service share one single-threaded executor,
+        so waiting on an event the timer would set can only deadlock; poll the
+        colour queue here instead. With a cached frame one non-blocking drain
+        suffices - the client just wants the latest frame - while an empty cache
+        (cold start, or an idle-gated pipeline rebuild) waits a short bounded
+        time for the first packet to arrive.
+        """
+
+        if getattr(self, "queue", None) is None:
+            return
+        has_cached_frame = bool(getattr(self, "current_jpeg_bytes", b"")) or (
+            getattr(self, "current_frame", None) is not None
+        )
+        if has_cached_frame:
+            self._capture_color_frame(now)
+            return
+        deadline = now + stereo.CAMERA_SERVICE_FRAME_WAIT_SECONDS
+        while not self._capture_color_frame(stereo.time.monotonic()):
+            if stereo.time.monotonic() >= deadline:
+                return
+            stereo.time.sleep(stereo.CAMERA_SERVICE_POLL_INTERVAL_SECONDS)
 
     def _idle_camera_frame_interval(self) -> float:
         raw = stereo.os.environ.get("PIB_CAMERA_IDLE_INTERVAL_SEC", "").strip()

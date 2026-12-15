@@ -34,6 +34,7 @@ def sanitize_turn_error(error: object) -> str:
 REASON_TURN_IN_PROGRESS = "turn_in_progress"
 REASON_UNKNOWN_TURN = "unknown_turn_id"
 REASON_ALREADY_FINISHED = "turn_already_finished"
+REASON_NOT_LISTENING = "chat_not_listening"
 
 
 def new_turn_id() -> str:

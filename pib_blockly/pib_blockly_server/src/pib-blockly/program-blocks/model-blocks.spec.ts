@@ -248,6 +248,22 @@ describe("model blocks", () => {
         workspace.dispose();
     });
 
+    it("defines get_face_recognition_detections as a six-field list reporter", () => {
+        const workspace = new Blockly.Workspace();
+        const block = workspace.newBlock("get_face_recognition_detections");
+
+        expect(block.outputConnection?.getCheck()).toEqual(["Array"]);
+        expect(block.getColour()).toBe(Blockly.utils.colour.hueToHex(200));
+        const tooltip = block.getTooltip();
+        expect(tooltip).toContain(
+            "[person_id, score, x_min, y_min, x_max, y_max]",
+        );
+        expect(tooltip).toContain("indices 0 through 5");
+        expect(tooltip).toContain("folder name");
+        expect(tooltip).toContain('"unknown"');
+        workspace.dispose();
+    });
+
     it("closes sockets on malformed responses, errors, and timeout", () => {
         refreshModelOptions();
         const malformed = FakeWebSocket.instances[0];

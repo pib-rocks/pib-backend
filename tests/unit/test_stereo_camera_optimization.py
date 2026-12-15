@@ -16,6 +16,7 @@ import base64
 # stereo.py imports both at module level. A missing wheel fails collection.
 import cv2
 import depthai_nodes
+import pytest
 
 if not hasattr(cv2, "CascadeClassifier"):
     cv2.CascadeClassifier = MagicMock()
@@ -275,6 +276,19 @@ from ros_packages.camera.oak_d_lite.stereo import (
     ParsingNeuralNetwork,
     TOTAL_SHAVES,
 )
+
+
+@pytest.fixture(autouse=True)
+def no_ambient_flask_api(monkeypatch):
+    """Keep CameraNode() off the network, like it was before PR-2396.
+
+    ``CameraNode.__init__`` loads startup settings from ``FLASK_API_BASE_URL``.
+    Earlier modules in a full run leave that variable set (the bricklet tests do
+    it in ``setUpClass``), and it now costs a bounded retry when nothing answers
+    there. These tests build real nodes ~45 times, so pin it unset: the
+    startup-settings path is covered explicitly in test_camera_mjpeg_stream.py.
+    """
+    monkeypatch.delenv("FLASK_API_BASE_URL", raising=False)
 
 
 def _hand_artifacts():

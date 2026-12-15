@@ -10,7 +10,7 @@ import json
 import sys
 import types
 from unittest.mock import MagicMock, patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -200,6 +200,111 @@ def test_startup_settings_loaded_from_flask(monkeypatch):
     assert (node.preview_width, node.preview_height) == (640, 480)
     assert node.quality_factor == 70
     assert node.timer_period == pytest.approx(0.1)
+
+
+SETTINGS_PAYLOAD = json.dumps(
+    {
+        "resX": 1280,
+        "resY": 720,
+        "resolution": "HD",
+        "qualityFactor": 65,
+        "refreshRate": 0.2,
+    }
+).encode("utf-8")
+
+
+class _SettingsResp:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self):
+        return SETTINGS_PAYLOAD
+
+
+CONNECTION_REFUSED = URLError(ConnectionRefusedError(111, "Connection refused"))
+
+
+def test_startup_settings_retry_across_a_refused_connection(monkeypatch):
+    """PR-2396: ros-camera starts before flask-app accepts connections.
+
+    A single refused request used to leave the node on its default resolution
+    for the whole boot, even though Flask answered moments later.
+    """
+    node = _bare_node()
+    monkeypatch.setenv("FLASK_API_BASE_URL", "http://flask-app:5000")
+    responses = [CONNECTION_REFUSED, CONNECTION_REFUSED, _SettingsResp()]
+
+    with (
+        patch.object(camera_stereo, "urlopen", side_effect=responses) as urlopen_mock,
+        patch.object(camera_stereo.time, "sleep") as sleep_mock,
+    ):
+        node._load_startup_camera_settings()
+
+    assert urlopen_mock.call_count == 3
+    assert sleep_mock.call_count == 2
+    assert (node.preview_width, node.preview_height) == (1280, 720)
+    assert node.quality_factor == 65
+    assert node.timer_period == pytest.approx(0.2)
+    node.get_logger().warning.assert_not_called()
+
+
+def test_startup_settings_retry_a_read_timeout(monkeypatch):
+    node = _bare_node()
+    monkeypatch.setenv("FLASK_API_BASE_URL", "http://flask-app:5000")
+
+    with (
+        patch.object(
+            camera_stereo,
+            "urlopen",
+            side_effect=[TimeoutError("timed out"), _SettingsResp()],
+        ) as urlopen_mock,
+        patch.object(camera_stereo.time, "sleep"),
+    ):
+        node._load_startup_camera_settings()
+
+    assert urlopen_mock.call_count == 2
+    assert (node.preview_width, node.preview_height) == (1280, 720)
+
+
+def test_startup_settings_attempts_and_delay_are_configurable(monkeypatch):
+    """Bounded: the retry gives up and keeps the defaults, without a slow suite."""
+    node = _bare_node()
+    monkeypatch.setenv("FLASK_API_BASE_URL", "http://flask-app:5000")
+
+    with (
+        patch.object(
+            camera_stereo, "urlopen", side_effect=CONNECTION_REFUSED
+        ) as urlopen_mock,
+        patch.object(camera_stereo.time, "sleep") as sleep_mock,
+    ):
+        node._load_startup_camera_settings(max_attempts=3, retry_delay=0.25)
+
+    assert urlopen_mock.call_count == 3
+    assert [c.args[0] for c in sleep_mock.call_args_list] == [0.25, 0.25]
+    assert (node.preview_width, node.preview_height) == (640, 480)
+    assert node.quality_factor == 80
+    node.get_logger().warning.assert_called_once()
+    assert "using defaults" in node.get_logger().warning.call_args[0][0]
+
+
+def test_startup_settings_do_not_retry_a_flask_error_answer(monkeypatch):
+    """A 500 from Flask is an answer, not a startup race."""
+    node = _bare_node()
+    monkeypatch.setenv("FLASK_API_BASE_URL", "http://flask-app:5000")
+    error = HTTPError("http://flask-app:5000/camera-settings", 500, "boom", {}, None)
+
+    with (
+        patch.object(camera_stereo, "urlopen", side_effect=error) as urlopen_mock,
+        patch.object(camera_stereo.time, "sleep") as sleep_mock,
+    ):
+        node._load_startup_camera_settings()
+
+    assert urlopen_mock.call_count == 1
+    sleep_mock.assert_not_called()
+    assert (node.preview_width, node.preview_height) == (640, 480)
 
 
 def test_timer_period_callback_supports_up_to_30_fps_and_rebuilds_pipeline():

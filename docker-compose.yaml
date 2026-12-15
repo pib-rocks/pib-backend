@@ -90,7 +90,7 @@ services:
         # This default applies only when that argument and the environment are
         # both absent.
         APP_VERSION: ${APP_VERSION:-dev}
-        PIB_SDK_VERSION: ${PIB_SDK_VERSION:-0.9.1}
+        PIB_SDK_VERSION: ${PIB_SDK_VERSION:-0.10.1}
     command: "bash -c 'python3 -m db_location && flask --app run db upgrade && flask --app run seed_db && flask --app run reconcile_system_properties && exec gunicorn --workers 1 --threads 8 --bind 0.0.0.0:5000 --timeout 600 run:app'"
     networks:
       - pib-network
@@ -188,6 +188,10 @@ services:
     volumes:
       - /dev/:/dev/
       - ${PIB_MODEL_STORE:-/home/pib/app/pib-models}:/models:ro
+      # One folder per person, one photo per file. Written by the operator, and
+      # the camera container stores the embedding cache inside it, so it mounts
+      # read-write.
+      - ${PIB_FACES_DIR:-/home/pib/app/pib-faces}:/data/faces
     devices:
       - /dev/bus/usb:/dev/bus/usb
     networks:
@@ -196,6 +200,8 @@ services:
       - PIB_CAMERA_STEREO=off
       - DEPTHAI_CRASHDUMP=0
       - FLASK_API_BASE_URL=http://flask-app:5000
+      - PIB_FACES_DIR=/data/faces
+      - PIB_FACE_RECOGNITION_THRESHOLD=${PIB_FACE_RECOGNITION_THRESHOLD:-0.40}
     restart: always
     logging:
       driver: "json-file"
@@ -219,6 +225,10 @@ services:
       - motors
     volumes:
       - /dev/:/dev/
+      # The joint tables live in the backend database. The driver reads them
+      # read-only: the backend owns the data, the node only derives motor commands
+      # and joint angles from it.
+      - /home/pib/app/data:/data:ro
     device_cgroup_rules:
       - "c 166:* rmw"
       - "c 188:* rmw"
@@ -231,6 +241,7 @@ services:
       - PIB_BLOCKLY_SERVER_URL=http://pib-blockly-server:2442
       - TINKERFORGE_HOST=host.docker.internal
       - TINKERFORGE_PORT=4223
+      - PIB_JOINT_DB_PATH=/data/pibdata.db
     restart: always
     logging:
       driver: "json-file"
@@ -380,7 +391,7 @@ services:
       context: .
       dockerfile: ./ros_packages/programs/Dockerfile
       args:
-        PIB_SDK_VERSION: ${PIB_SDK_VERSION:-0.9.1}
+        PIB_SDK_VERSION: ${PIB_SDK_VERSION:-0.10.1}
     command: >
       bash -lc "
         source /opt/ros/jazzy/setup.bash &&
@@ -519,6 +530,43 @@ services:
     mem_limit: 192m
     security_opt:
       - apparmor=unconfined
+    # The image's default CMD only carries --storage-path and --paa-root-cert-dir.
+    # Without --primary-interface the server picked "None" on a robot whose wired
+    # interface was DOWN and only Wi-Fi was UP, then failed to advertise
+    # ("Failed to advertise records: Network is unreachable"). The interface cannot
+    # be baked in here, so it is detected at container start: first the device of
+    # the IPv4 default route, then the first UP physical interface in
+    # /sys/class/net (eth*/en*/wl*), skipping loopback, docker, veth and tailscale.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -u
+        is_physical() {
+          case "$${1:-}" in
+            ""|lo|docker*|veth*|br-*|tailscale*|tun*|tap*|wg*) return 1 ;;
+            eth*|en*|wl*) return 0 ;;
+            *) return 1 ;;
+          esac
+        }
+        iface=""
+        for candidate in $$(ip -o route show default 2>/dev/null | awk '$$4 == "dev" { print $$5 }'); do
+          if is_physical "$$candidate"; then iface="$$candidate"; break; fi
+        done
+        if [ -z "$$iface" ]; then
+          for dir in /sys/class/net/*; do
+            name="$${dir##*/}"
+            is_physical "$$name" || continue
+            [ "$$(cat "$$dir/operstate" 2>/dev/null)" = "up" ] || continue
+            iface="$$name"
+            break
+          done
+        fi
+        if [ -n "$$iface" ]; then
+          echo "matter-server: primary interface $${iface}"
+          exec matter-server --storage-path /data --paa-root-cert-dir /data/credentials --primary-interface "$$iface"
+        fi
+        echo "matter-server: no UP host interface yet, starting without --primary-interface"
+        exec matter-server --storage-path /data --paa-root-cert-dir /data/credentials
     volumes:
       - /home/pib/app/matter-server:/data
       - /run/dbus:/run/dbus:ro

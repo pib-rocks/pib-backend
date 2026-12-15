@@ -5,6 +5,7 @@ from flask import Blueprint, jsonify, request
 from model.controller_model import TINKERFORGE_BRICKLET
 from service import (
     bricklet_discovery_service,
+    bricklet_preflight_service,
     controller_service,
     hardware_config_service,
 )
@@ -42,6 +43,21 @@ def get_connected_bricklets():
     except bricklet_discovery_service.BrickdUnreachableError as error:
         return jsonify({"error": str(error)}), 503
     return jsonify({"bricklets": bricklets})
+
+
+@bp.route("/preflight", methods=["GET"])
+def get_preflight():
+    """Read-only wiring report for the configured bricklets, SSR and motor power.
+
+    Registered as a static path for the same reason as ``/connected``. The
+    report never writes a controller row and never moves a motor. A daemon or
+    library failure is a 503 and never an ``ok: true`` body.
+    """
+    try:
+        report = bricklet_preflight_service.build_preflight_report()
+    except bricklet_preflight_service.DISCOVERY_ERRORS as error:
+        return jsonify({"ok": False, "error": str(error)}), 503
+    return jsonify(report)
 
 
 @bp.route("/<string:bricklet_number>", methods=["GET"])

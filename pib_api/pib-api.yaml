@@ -1076,6 +1076,29 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /robot-model/variants:
+    get:
+      tags:
+        - robot-model
+      summary: Installed variant bundles and the one this robot serves
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  variants:
+                    type: array
+                    items:
+                      type: string
+                  active:
+                    type: string
+                    nullable: true
+                  served:
+                    type: string
+                    nullable: true
   /robot-model/model.json:
     get:
       tags:
@@ -1105,6 +1128,9 @@ paths:
       tags:
         - robot-model
       summary: Joint-to-motor mapping for the viewer
+      description: |
+        Optional. A native bundle carries no mapping; the manifest reports the joint
+        names and keys instead and this route answers 404 with a hint.
       parameters:
         - name: v
           in: query

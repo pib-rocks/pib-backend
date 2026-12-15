@@ -7,14 +7,21 @@ DB column; this module mirrors it into the profile directory.
 The profile location comes from pib_hermes_config so that this API and the ROS
 voice assistant that runs the agent cannot drift apart; see that module and the
 profiles bind mount in docker-compose.yaml.
+
+The file text itself comes from ``pib_hermes_config.compose_soul_text``, the same
+call the daemon's ``ensure_profile_home`` uses, so an edit made here and a later
+provisioning pass write identical bytes (PR-2418). Before that, an API edit wrote
+the bare description and dropped the identity line and the robot body description
+the daemon adds.
 """
 
+import logging
 import os
 
 from pib_hermes_config import (
     DEFAULT_SOUL,
     align_profile_ownership,
-    build_default_soul_text,
+    compose_soul_text,
     profile_name_for,
     profiles_dir,
     soul_path_for,
@@ -23,20 +30,61 @@ from pib_hermes_config import (
 
 __all__ = [
     "DEFAULT_SOUL",
+    "compose_soul_text",
     "profile_name_for",
     "profiles_dir",
+    "robot_context_for_soul",
     "soul_path_for",
     "write_soul",
     "read_soul",
 ]
 
+logger = logging.getLogger(__name__)
 
-def write_soul(personality_id: str, text: str, personality_name: str = "pib") -> str:
-    """Write the SOUL text to the profile, creating parent dirs.
 
-    When ``text`` is blank, seeds the default SOUL template for ``personality_name``.
-    Otherwise writes ``text`` as-is so the DB/editor content stays authoritative,
-    minus a previously generated MCP tool section (see
+def robot_context_for_soul() -> str:
+    """The robot body description the daemon folds into SOUL.md.
+
+    ``hermes_daemon.ensure_profile_home`` asks the API's ``/system/motion-model``
+    endpoint for the same compact text; this renders it from the API's own motor
+    table, so both writers compose an identical SOUL without the flask image
+    needing the client package. Empty when the robot cannot describe itself.
+    """
+    try:
+        from service import motion_model_service
+
+        payload = motion_model_service.get_motion_model()
+    except Exception:
+        logger.debug("motion model unavailable for SOUL composition", exc_info=True)
+        return ""
+    if not isinstance(payload, dict):
+        return ""
+    prompt = payload.get("prompt")
+    if not isinstance(prompt, str) or not prompt.strip():
+        return ""
+    return prompt.strip()
+
+
+def write_soul(
+    personality_id: str,
+    text: str,
+    personality_name: str = "pib",
+    *,
+    robot_context: str | None = None,
+) -> str:
+    """Write the composed SOUL text to the profile, creating parent dirs.
+
+    ``text`` is the personality's stored description. A blank text seeds the
+    default identity for ``personality_name``; anything else is that
+    personality's own identity and is written verbatim (PR-2424), so an edit in
+    the SOUL editor cannot be overridden by a fixed robot line and cannot stack
+    a second identity.
+
+    ``robot_context`` is the compact motion model. ``None`` reads it from this
+    API's motor table, which is what the daemon's provisioning pass gets from the
+    ``/system/motion-model`` endpoint.
+
+    A previously generated MCP tool section is stripped either way (see
     ``strip_mcp_tools_soul_section``): that prose is no longer part of a SOUL.
 
     Returns the full written soul content string.
@@ -44,13 +92,13 @@ def write_soul(personality_id: str, text: str, personality_name: str = "pib") ->
     path = soul_path_for(personality_id)
     profile_dir = os.path.dirname(path)
     os.makedirs(profile_dir, exist_ok=True)
-    if text and text.strip():
-        # Text written before the SOUL template dropped its tool prose still
-        # carries the MCP section. This is the last point before the agent
-        # reads the file, so the block is removed here rather than shipped.
-        soul_content = strip_mcp_tools_soul_section(text)
-    else:
-        soul_content = build_default_soul_text(personality_name)
+    if robot_context is None:
+        robot_context = robot_context_for_soul()
+    soul_content = compose_soul_text(
+        soul_text=text,
+        personality_name=personality_name,
+        robot_context=robot_context,
+    )
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(soul_content)
     try:

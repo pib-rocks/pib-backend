@@ -31,8 +31,8 @@ pib_sdk = pytest.importorskip(
     "pib_sdk", reason="pib-sdk is not installed in this environment"
 )
 
-#: Floor taken from tests/integration/requirements.txt ("pib-sdk>=0.9").
-REQUIRED_SDK_VERSION = "0.9.0"
+#: Floor taken from tests/integration/requirements.txt ("pib-sdk>=0.10").
+REQUIRED_SDK_VERSION = "0.10.1"
 
 
 def test_installed_pib_sdk_meets_the_declared_version_floor():
@@ -79,15 +79,15 @@ def _write_client_with_mocked_connection():
 
 
 def test_move_sends_radians_through_the_joint_trajectory_service():
-    """``move`` takes degrees in [-90, 90] and must publish radians."""
+    """``move`` takes degrees in the motor's documented range and publishes radians."""
     client, shared_ros, service = _write_client_with_mocked_connection()
 
-    assert client.move("head_pitch", -15.0) is True
+    assert client.move("tilt_forward_motor", -15.0) is True
 
     assert service.call.call_count == 1
     request = service.call.call_args[0][0]
     trajectory = request["joint_trajectory"]
-    assert trajectory["joint_names"] == ["head_pitch"]
+    assert trajectory["joint_names"] == ["tilt_forward_motor"]
     assert trajectory["points"][0]["positions"] == [pytest.approx(math.radians(-15.0))]
 
 
@@ -95,17 +95,17 @@ def test_move_rejects_a_degree_value_outside_the_documented_range():
     client, _shared_ros, _service = _write_client_with_mocked_connection()
 
     with pytest.raises(ValueError):
-        client.move("head_pitch", 120.0)
+        client.move("tilt_forward_motor", 120.0)
 
 
 def test_set_sends_motor_settings_for_the_named_motor():
     client, _shared_ros, service = _write_client_with_mocked_connection()
 
-    assert client.set("head_pitch", velocity=6000, acceleration=10000) is True
+    assert client.set("tilt_forward_motor", velocity=6000, acceleration=10000) is True
 
     request = service.call.call_args[0][0]
     settings = request["motor_settings"]
-    assert settings["motor_name"] == "head_pitch"
+    assert settings["motor_name"] == "tilt_forward_motor"
     assert settings["velocity"] == 6000
     assert settings["acceleration"] == 10000
 

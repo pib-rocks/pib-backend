@@ -3,6 +3,7 @@ import {Order, pythonGenerator} from "blockly/python";
 import {
     CONFIGURE_LOGGING,
     IMPORT_LOGGING,
+    IMPORT_MATH,
     IMPORT_OS,
     IMPORT_PIB_SDK,
     IMPORT_PIB_SDK_BACKEND,
@@ -10,7 +11,6 @@ import {
     IMPORT_PIB_SDK_POSE_CONTROL,
     IMPORT_PIB_SDK_POSES,
     IMPORT_PIB_SDK_TELEMETRY,
-    IMPORT_POSE_CLIENT,
     IMPORT_RCLPY,
     IMPORT_SYS,
     IMPORT_TIME,
@@ -21,7 +21,6 @@ import {
 } from "./util/definitions";
 import {
     APPLY_POSE_FUNCTION,
-    CENTIDEGREES_TO_DEGREES_FUNCTION,
     PLAY_POSE_SEQUENCE_TIMED_FUNCTION,
     SAVE_CURRENT_POSE_FUNCTION,
 } from "./util/function-declarations";
@@ -133,23 +132,19 @@ export function moveToPoseGenerator(
     // extract block-input
     const poseInput = block.getFieldValue("POSE");
 
-    // add definitions to generator
+    // A pose now carries native joint radians (Pose.joint_angles_rad) fetched through
+    // the pib-sdk poses feature, so the legacy pose_client (motor centidegrees) is gone.
+    addPoseSdkDefinitions(generator);
     addDefinitions(generator, {
         IMPORT_RCLPY,
         IMPORT_SYS,
-        IMPORT_OS,
         IMPORT_LOGGING,
         IMPORT_PIB_SDK,
-        IMPORT_POSE_CLIENT,
         CONFIGURE_LOGGING,
         INIT_ROS,
     });
 
     // declare the helper functions
-    generator.provideFunction_(
-        "centidegrees_to_degrees",
-        CENTIDEGREES_TO_DEGREES_FUNCTION(generator),
-    );
     const applyPoseFunctionName = generator.provideFunction_(
         "apply_pose",
         APPLY_POSE_FUNCTION(generator),
@@ -187,11 +182,15 @@ export function get_pose_joints(
 ): [string, Order] {
     const name = String(block.getFieldValue("NAME") ?? "");
     addPoseSdkDefinitions(generator);
+    addDefinitions(generator, {
+        IMPORT_MATH,
+    });
+    // A pose stores native joint radians; the block speaks native joint degrees.
     return [
-        `get_pose(pose_backend, name=${quotePythonString(
+        `{k: math.degrees(v) for k, v in get_pose(pose_backend, name=${quotePythonString(
             name,
-        )}).motor_angles_deg`,
-        Order.MEMBER,
+        )}).joint_angles_rad.items()}`,
+        Order.ATOMIC,
     ];
 }
 
@@ -245,6 +244,7 @@ export function play_pose_sequence(
     addDefinitions(generator, {
         IMPORT_SYS,
         IMPORT_LOGGING,
+        IMPORT_MATH,
         CONFIGURE_LOGGING,
         IMPORT_PIB_SDK,
         IMPORT_PIB_SDK_PLAY_POSE_SEQUENCE_TIMED,

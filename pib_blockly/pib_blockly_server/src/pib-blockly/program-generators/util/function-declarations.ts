@@ -52,31 +52,28 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(percent: int) -> None:
 
 // motor
 
-/** ROS GetJointPosition and pose HTTP APIs store angles as centidegrees; Blockly uses degrees. */
-export const CENTIDEGREES_TO_DEGREES_FUNCTION = (
-  generator: typeof pythonGenerator,
-) => `
-def ${generator.FUNCTION_NAME_PLACEHOLDER_}(position_centidegrees: int) -> float:
-    return position_centidegrees / 100.0
-`;
-
+/**
+ * Current joint position in native joint degrees.
+ *
+ * Reads `/joint_states` through :class:`pib_sdk.telemetry.Telemetry`, which reports
+ * native joint angles - the same space `apply_joint_trajectory` commands. The ROS
+ * `GetJointPosition` service reports legacy motor centidegrees and must not be mixed
+ * into a native joint-space command.
+ */
 export const GET_JOINT_POSITION_FUNCTION = (
   generator: typeof pythonGenerator,
 ) => `
 def ${generator.FUNCTION_NAME_PLACEHOLDER_}(motor_name: str) -> float:
 
-    request = GetJointPosition.Request()
-    request.joint_name = motor_name
-
-    future = get_joint_position_client.call_async(request)
-    rclpy.spin_until_future_complete(node, future)
-
-    response: GetJointPosition.Response = future.result()
-    if response.successful:
-        return centidegrees_to_degrees(response.position)
-    else:
-        logging.error(f"getting position of '{motor_name}' failed.")
-        return 0.0
+    rosbridge_host = os.getenv("ROSBRIDGE_HOST", "rosbridge-ws")
+    for host in (rosbridge_host, "localhost"):
+        try:
+            with Telemetry(host=host, port=9090) as telemetry:
+                return float(telemetry.get_position_deg(motor_name))
+        except Exception:
+            continue
+    logging.error(f"getting position of '{motor_name}' failed.")
+    return 0.0
 `;
 
 export const SET_HAND_POSITION_XYZ_FUNCTION = (
@@ -291,30 +288,30 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(poseId: str) -> None:
     logging.info(f"moving to pose..")
 
     try:
-        successful, motor_positions = pose_client.get_motor_positions_of_pose(
-                poseId
-            )
+        pose = get_pose(pose_backend, pose_id=poseId)
     except Exception as exc:
         logging.warning(f"pose {poseId} is not available ({exc}); skipping")
         return
-    if not successful:
-        logging.error(f"getting motor-positions of pose failed.")
-        return
 
-    names = []
-    centidegrees = []
-    for motor_position in motor_positions["motorPositions"]:
-        names.append(motor_position["motorName"])
-        centidegrees.append(float(motor_position["position"]))
+    # A pose carries native joint angles in radians (Pose.joint_angles_rad), the same
+    # joint space apply_joint_trajectory commands - no legacy motor centidegrees are
+    # mixed in. send_timed_trajectory_rad has no +-90 degree cap, so a pose whose
+    # shoulder (0..180 deg) or elbow (0..135 deg) travels beyond that still plays.
+    names = list(pose.joint_angles_rad.keys())
+    radians = [float(pose.joint_angles_rad[n]) for n in names]
     if not names:
         return
 
-    # send_timed_trajectory takes centidegrees and converts without the +-90 degree cap,
-    # so a pose whose finger servos travel beyond +-90 degrees still plays. writer.move()
-    # would raise "position_deg must be between -90 and 90" for such a pose.
     rosbridge_host = os.getenv("ROSBRIDGE_HOST", "rosbridge-ws")
-    with pib_sdk.Write(host=rosbridge_host, port=9090) as writer:
-        writer.send_timed_trajectory(names, [(centidegrees, 1.0)])
+    for host in (rosbridge_host, "localhost"):
+        try:
+            with pib_sdk.Write(host=host, port=9090) as writer:
+                writer.send_timed_trajectory_rad(names, [(radians, 1.0)])
+            return
+        except Exception:
+            if host == "localhost":
+                raise
+            continue
 `;
 
 export const SAVE_CURRENT_POSE_FUNCTION = (
@@ -358,20 +355,23 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(sequence) -> None:
     joint_names = []
     seen = set()
     for pose, _leg_seconds in resolved_poses:
-        for motor_name in pose.motor_angles_deg:
+        for motor_name in pose.joint_angles_rad:
             if motor_name not in seen:
                 seen.add(motor_name)
                 joint_names.append(motor_name)
     if not joint_names:
         return
 
+    # Poses carry native joint radians (Pose.joint_angles_rad); waypoints are computed in
+    # native joint degrees, the same space apply_joint_trajectory commands. Native joints
+    # span 0..180 deg (shoulders) and 0..135 deg (elbows), so nothing may be clamped to
+    # +-90 deg here.
     filled = []
     previous = {}
     for pose, _leg_seconds in resolved_poses:
         current = dict(previous)
-        for k, v in pose.motor_angles_deg.items():
-            limit = 180.0 if ("stretch" in k or "opposition" in k) else 90.0
-            current[k] = min(limit, max(-limit, float(v)))
+        for k, v in pose.joint_angles_rad.items():
+            current[k] = math.degrees(float(v))
         filled.append(current)
         previous = current
 
@@ -388,37 +388,13 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(sequence) -> None:
     for host in (rosbridge_host, "localhost"):
         try:
             with Telemetry(host=host, port=9090) as telemetry:
-                batch_loaded = False
-                try:
-                    import roslibpy as _roslibpy
-                    _srv = _roslibpy.Service(
-                        telemetry.ros,
-                        "/get_all_joint_positions",
-                        "datatypes/srv/GetAllJointPositions",
-                    )
-                    _resp = _srv.call(
-                        _roslibpy.ServiceRequest({"joint_names": joint_names}),
-                        timeout=3.0,
-                    )
-                    for _res, _pos_cdeg in zip(
-                        _resp.get("results", []), _resp.get("positions", [])
-                    ):
-                        if _res.get("successful"):
-                            _m = _res["motor_name"]
-                            _lim = 180.0 if ("stretch" in _m or "opposition" in _m) else 90.0
-                            initial_angles[_m] = min(_lim, max(-_lim, float(_pos_cdeg) / 100.0))
-                            batch_loaded = True
-                except Exception:
-                    batch_loaded = False
-                if batch_loaded:
-                    live_initial_loaded = True
-                else:
-                    live_joints = telemetry.get_positions_deg(joint_names)
-                    for motor_name, angle_deg in (live_joints or {}).items():
-                        if angle_deg is not None:
-                            limit = 180.0 if ("stretch" in motor_name or "opposition" in motor_name) else 90.0
-                            initial_angles[motor_name] = min(limit, max(-limit, float(angle_deg)))
-                            live_initial_loaded = True
+                # /joint_states reports native joint degrees; no centidegree service and
+                # no +-90 deg clamp is involved.
+                live_joints = telemetry.get_positions_deg(joint_names)
+                for motor_name, angle_deg in (live_joints or {}).items():
+                    if angle_deg is not None:
+                        initial_angles[motor_name] = float(angle_deg)
+                        live_initial_loaded = True
                 break
         except Exception:
             continue
@@ -440,36 +416,36 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(sequence) -> None:
     else:
         joint_names = [joint_names[0]]
 
-    prev_cdeg = [float(round(initial_angles[motor_name] * 100.0)) for motor_name in joint_names]
-    waypoints = [(prev_cdeg, 0.0)]
+    prev_deg = [float(initial_angles[motor_name]) for motor_name in joint_names]
+    waypoints = [(prev_deg, 0.0)]
     waypoint_schedule = []
     time_from_start = 0.0
     total_steps = len(resolved_poses)
     for step_idx, ((pose, leg_seconds), angle_map) in enumerate(zip(resolved_poses, filled)):
         pose_label = getattr(pose, "name", None) or getattr(pose, "pose_id", None) or f"step-{step_idx + 1}"
-        target_cdeg = [float(round(angle_map[motor_name] * 100.0)) for motor_name in joint_names]
-        max_delta = max((abs(p_to - p_from) for p_from, p_to in zip(prev_cdeg, target_cdeg)), default=0.0)
-        if live_initial_loaded and step_idx == 0 and max_delta < 200.0:
-            waypoints[0] = (target_cdeg, 0.0)
-            prev_cdeg = target_cdeg
+        target_deg = [float(angle_map[motor_name]) for motor_name in joint_names]
+        max_delta = max((abs(p_to - p_from) for p_from, p_to in zip(prev_deg, target_deg)), default=0.0)
+        if live_initial_loaded and step_idx == 0 and max_delta < 2.0:
+            waypoints[0] = (target_deg, 0.0)
+            prev_deg = target_deg
             logging.info(
                 f"play_pose_sequence: waypoint 1/{total_steps} ({pose_label}) "
-                f"already within {max_delta:.0f} cdeg of live position; starting at t=0.00s"
+                f"already within {max_delta:.0f} deg of live position; starting at t=0.00s"
             )
             continue
         min_phys_sec = 0.0
-        for motor_name, p_from, p_to in zip(joint_names, prev_cdeg, target_cdeg):
+        for motor_name, p_from, p_to in zip(joint_names, prev_deg, target_deg):
             delta = abs(p_to - p_from)
-            cap = 22000.0 if ("stretch" in motor_name or "opposition" in motor_name) else 10000.0
+            cap = 220.0 if ("stretch" in motor_name or "opposition" in motor_name) else 100.0
             min_phys_sec = max(min_phys_sec, delta / cap)
         eff_seconds = max(leg_seconds, min_phys_sec)
         time_from_start = round(time_from_start + eff_seconds, 4)
-        waypoints.append((target_cdeg, time_from_start))
+        waypoints.append((target_deg, time_from_start))
         waypoint_schedule.append((step_idx + 1, pose_label, time_from_start))
-        prev_cdeg = target_cdeg
+        prev_deg = target_deg
 
     if len(waypoints) < 2:
-        waypoints.append((prev_cdeg, 0.05))
+        waypoints.append((prev_deg, 0.05))
         time_from_start = 0.05
 
     logging.info(
@@ -480,8 +456,8 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(sequence) -> None:
     for host in (rosbridge_host, "localhost"):
         try:
             with pib_sdk.Write(host=host, port=9090) as writer:
-                if hasattr(writer, "send_timed_trajectory"):
-                    writer.send_timed_trajectory(joint_names, waypoints)
+                if hasattr(writer, "send_timed_trajectory_deg"):
+                    writer.send_timed_trajectory_deg(joint_names, waypoints)
                 else:
                     play_pose_sequence_timed(writer, pose_backend, steps)
                 break
@@ -609,6 +585,15 @@ export const GET_EMOTION_DETECTIONS_FUNCTION = (
     "no emotion detections received",
   );
 
+export const GET_FACE_RECOGNITION_DETECTIONS_FUNCTION = (
+  generator: typeof pythonGenerator,
+) =>
+  latestDetectionsFunction(
+    generator,
+    "/detections/face_recognition_crop",
+    "no face recognition detections received",
+  );
+
 export const GET_HEAD_POSE_DETECTIONS_FUNCTION = (
   generator: typeof pythonGenerator,
 ) =>
@@ -638,11 +623,87 @@ _imitate_hands_state = {
     "seq": 0,
     "last_seq": -1,
     "future": None,
-    "last_cdeg": {},
+    "pending_rad": None,
+    "pending_no_hand": False,
+    "last_rad": {},
     "no_hand_sent": False,
+    "last_reject_log": 0.0,
 }
 
 def ${generator.FUNCTION_NAME_PLACEHOLDER_}(side: str = "both", parts: str = "all") -> None:
+    # /apply_joint_trajectory speaks native joint radians validated atomically per
+    # joint against the joint-space operational limits from the joint table
+    # (motor_control.apply_joint_trajectory), so every target below is a native
+    # joint angle - no legacy zero-centered motor centidegrees are emitted.
+    _JOINT_LIMITS_RAD = {
+        "shoulder_vertical_left": (0.0, 3.14159),
+        "shoulder_vertical_right": (0.0, 3.14159),
+        "shoulder_horizontal_left": (0.0, 3.14159),
+        "shoulder_horizontal_right": (0.0, 3.14159),
+        "elbow_left": (0.0, 2.35619),
+        "elbow_right": (0.0, 2.35619),
+        "upper_arm_left_rotation": (-1.5708, 1.5708),
+        "upper_arm_right_rotation": (-1.5708, 1.5708),
+        "lower_arm_left_rotation": (-1.5708, 1.5708),
+        "lower_arm_right_rotation": (-1.5708, 1.5708),
+        "index_left_stretch": (0.0, 1.5708),
+        "index_right_stretch": (0.0, 1.5708),
+        "middle_left_stretch": (0.0, 1.5708),
+        "middle_right_stretch": (0.0, 1.5708),
+        "ring_left_stretch": (0.0, 1.5708),
+        "ring_right_stretch": (0.0, 1.5708),
+        "pinky_left_stretch": (0.0, 1.5708),
+        "pinky_right_stretch": (0.0, 1.5708),
+        "thumb_left_opposition": (0.0, 2.0944),
+        "thumb_right_opposition": (0.0, 2.0944),
+    }
+    cdeg_to_rad = math.pi / 18000.0
+
+    def _settle_pending() -> None:
+        # Only a response the service accepted may move the deadband baseline, or a
+        # rejected trajectory would be remembered as reached and never retried.
+        future = _imitate_hands_state["future"]
+        if future is None or not future.done():
+            return
+        pending_rad = _imitate_hands_state["pending_rad"]
+        pending_no_hand = _imitate_hands_state["pending_no_hand"]
+        successful = False
+        detail = ""
+        try:
+            resp = future.result()
+            if resp is None:
+                detail = "no response"
+            else:
+                successful = bool(getattr(resp, "successful", True))
+                if not successful:
+                    failed = [
+                        f"{getattr(result, 'motor_name', '?')}"
+                        f"({getattr(result, 'error_code', 'unknown')}:"
+                        f"{getattr(result, 'detail', '')})"
+                        for result in (getattr(resp, "results", None) or [])
+                        if not getattr(result, "successful", False)
+                    ]
+                    detail = ", ".join(failed) or "rejected without results"
+        except Exception as exc:
+            successful = False
+            detail = f"{type(exc).__name__}: {exc}"
+        if successful:
+            if pending_rad:
+                _imitate_hands_state["last_rad"].update(pending_rad)
+            if pending_no_hand:
+                _imitate_hands_state["no_hand_sent"] = True
+        else:
+            now = time.monotonic()
+            if now - _imitate_hands_state["last_reject_log"] >= 2.0:
+                _imitate_hands_state["last_reject_log"] = now
+                logging.warning(
+                    "imitate_hands: joint trajectory rejected "
+                    f"({detail}); retrying the same targets next frame"
+                )
+        _imitate_hands_state["future"] = None
+        _imitate_hands_state["pending_rad"] = None
+        _imitate_hands_state["pending_no_hand"] = False
+
     if _imitate_hands_state["sub"] is None:
 
         def _on_hand_msg(msg):
@@ -678,6 +739,8 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(side: str = "both", parts: str = "al
     ):
         return
 
+    _settle_pending()
+
     _imitate_hands_state["last_seq"] = _imitate_hands_state["seq"]
     msg = _imitate_hands_state["msg"]
     fw = float(msg.frame_width or 1280.0)
@@ -698,10 +761,9 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(side: str = "both", parts: str = "al
                 return float(det.scalar_values[index])
         return 0.5
 
-    def _clamp_joint(name, val):
-        if name in ("elbow_left", "elbow_right"):
-            return max(-4500.0, min(9000.0, val))
-        return max(-9000.0, min(9000.0, val))
+    def _clamp_joint(name, val_rad):
+        low, high = _JOINT_LIMITS_RAD.get(name, (-math.pi, math.pi))
+        return max(low, min(high, val_rad))
 
     def _bend_angle(pts, i0, i1, i2, i3):
         v1 = (pts[i0][0] - pts[i1][0], pts[i0][1] - pts[i1][1], pts[i0][2] - pts[i1][2])
@@ -717,28 +779,30 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(side: str = "both", parts: str = "al
         return math.acos(cos_a)
 
     targets = {}
+    is_no_hand_send = False
 
     if len(valid_hands) == 0:
         if parts in ("all", "arms") and not _imitate_hands_state["no_hand_sent"]:
+            # Native arms-down rest pose (Startup/Resting in joint radians).
             rest_left = {
-                "shoulder_vertical_left": -7900.0,
+                "shoulder_vertical_left": 0.20,
+                "shoulder_horizontal_left": 0.17,
                 "upper_arm_left_rotation": 0.0,
-                "elbow_left": 0.0,
+                "elbow_left": 0.7854,
                 "lower_arm_left_rotation": 0.0,
-                "shoulder_horizontal_left": 9000.0,
             }
             rest_right = {
-                "shoulder_vertical_right": -7300.0,
+                "shoulder_vertical_right": 0.30,
+                "shoulder_horizontal_right": 0.17,
                 "upper_arm_right_rotation": 0.0,
-                "elbow_right": 500.0,
-                "lower_arm_right_rotation": -1100.0,
-                "shoulder_horizontal_right": 7500.0,
+                "elbow_right": 0.87,
+                "lower_arm_right_rotation": -0.19,
             }
             if side in ("both", "left"):
                 targets.update(rest_left)
             if side in ("both", "right"):
                 targets.update(rest_right)
-            _imitate_hands_state["no_hand_sent"] = True
+            is_no_hand_send = bool(targets)
     else:
         _imitate_hands_state["no_hand_sent"] = False
         for det in valid_hands:
@@ -768,45 +832,78 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(side: str = "both", parts: str = "al
                 if parts in ("all", "arms"):
                     sh_h = wx * 13.0 - 10000.0
                     sh_v = 5000.0 - wy * 13.0 - 2000.0
-                    targets["upper_arm_right_rotation"] = -0.5 * sh_h
-                    targets["shoulder_vertical_right"] = 0.5 * sh_v - 1000.0
-                    targets["lower_arm_right_rotation"] = 7400.0
-                    targets["elbow_right"] = 3700.0
-                if parts in ("all", "fingers"):
-                    targets["thumb_right_opposition"] = -3.0 * (
-                        a_thumb * 5000.0 - 9000.0
+                    targets["upper_arm_right_rotation"] = (
+                        -0.5 * sh_h
+                    ) * cdeg_to_rad
+                    targets["shoulder_vertical_right"] = (
+                        math.pi / 2.0 + (0.5 * sh_v - 1000.0) * cdeg_to_rad
                     )
-                    targets["index_right_stretch"] = -(a_idx * 5000.0 - 6000.0)
-                    targets["middle_right_stretch"] = -(a_mid * 5000.0 - 9000.0)
-                    targets["ring_right_stretch"] = -(a_rng * 5000.0 - 9000.0)
-                    targets["pinky_right_stretch"] = -(a_ltl * 5000.0 - 9000.0)
+                    targets["lower_arm_right_rotation"] = -7400.0 * cdeg_to_rad
+                    targets["elbow_right"] = math.pi / 4.0 + 3700.0 * cdeg_to_rad
+                if parts in ("all", "fingers"):
+                    targets["thumb_right_opposition"] = (
+                        math.pi / 3.0
+                        + (-3.0 * (a_thumb * 5000.0 - 9000.0)) * cdeg_to_rad / 1.5
+                    )
+                    targets["index_right_stretch"] = (
+                        math.pi / 4.0
+                        + (-(a_idx * 5000.0 - 6000.0)) * cdeg_to_rad / 2.0
+                    )
+                    targets["middle_right_stretch"] = (
+                        math.pi / 4.0
+                        + (-(a_mid * 5000.0 - 9000.0)) * cdeg_to_rad / 2.0
+                    )
+                    targets["ring_right_stretch"] = (
+                        math.pi / 4.0
+                        + (-(a_rng * 5000.0 - 9000.0)) * cdeg_to_rad / 2.0
+                    )
+                    targets["pinky_right_stretch"] = (
+                        math.pi / 4.0
+                        + (-(a_ltl * 5000.0 - 9000.0)) * cdeg_to_rad / 2.0
+                    )
             else:
                 if parts in ("all", "arms"):
                     sh_h = wx * 13.0 - 4000.0
                     sh_v = wy * 13.0 - 4000.0
-                    targets["upper_arm_left_rotation"] = 0.5 * sh_h
-                    targets["shoulder_vertical_left"] = -0.5 * sh_v - 1000.0
-                    targets["elbow_left"] = 2500.0
-                    targets["lower_arm_left_rotation"] = 9000.0
-                if parts in ("all", "fingers"):
-                    targets["thumb_left_opposition"] = -3.0 * (
-                        a_thumb * 5000.0 - 9000.0
+                    targets["upper_arm_left_rotation"] = (
+                        0.5 * sh_h
+                    ) * cdeg_to_rad
+                    targets["shoulder_vertical_left"] = (
+                        math.pi / 2.0 + (-0.5 * sh_v - 1000.0) * cdeg_to_rad
                     )
-                    targets["index_left_stretch"] = -(a_idx * 5000.0 - 9000.0)
-                    targets["middle_left_stretch"] = -(a_mid * 5000.0 - 9000.0)
-                    targets["ring_left_stretch"] = -(a_rng * 5000.0 - 6000.0)
-                    targets["pinky_left_stretch"] = -(a_ltl * 5000.0 - 6000.0)
+                    targets["elbow_left"] = math.pi / 4.0 + 2500.0 * cdeg_to_rad
+                    targets["lower_arm_left_rotation"] = 9000.0 * cdeg_to_rad
+                if parts in ("all", "fingers"):
+                    targets["thumb_left_opposition"] = (
+                        math.pi / 3.0
+                        + (-3.0 * (a_thumb * 5000.0 - 9000.0)) * cdeg_to_rad / 1.5
+                    )
+                    targets["index_left_stretch"] = (
+                        math.pi / 4.0
+                        + (-(a_idx * 5000.0 - 9000.0)) * cdeg_to_rad / 2.0
+                    )
+                    targets["middle_left_stretch"] = (
+                        math.pi / 4.0
+                        + (-(a_mid * 5000.0 - 9000.0)) * cdeg_to_rad / 2.0
+                    )
+                    targets["ring_left_stretch"] = (
+                        math.pi / 4.0
+                        + (-(a_rng * 5000.0 - 6000.0)) * cdeg_to_rad / 2.0
+                    )
+                    targets["pinky_left_stretch"] = (
+                        math.pi / 4.0
+                        + (-(a_ltl * 5000.0 - 6000.0)) * cdeg_to_rad / 2.0
+                    )
 
     clamped = {name: _clamp_joint(name, val) for name, val in targets.items()}
-    deadband = 150.0
+    deadband = 150.0 * cdeg_to_rad
     names = []
-    cdegs = []
-    for name, cdeg in clamped.items():
-        last = _imitate_hands_state["last_cdeg"].get(name)
-        if last is None or abs(cdeg - last) >= deadband:
+    rads = []
+    for name, rad in clamped.items():
+        last = _imitate_hands_state["last_rad"].get(name)
+        if last is None or abs(rad - last) >= deadband:
             names.append(name)
-            cdegs.append(cdeg)
-            _imitate_hands_state["last_cdeg"][name] = cdeg
+            rads.append(rad)
 
     if not names:
         return
@@ -815,10 +912,16 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(side: str = "both", parts: str = "al
     jt = JointTrajectory()
     jt.joint_names = names
     point = JointTrajectoryPoint()
-    point.positions = [cdeg * math.pi / 18000.0 for cdeg in cdegs]
+    point.positions = rads
     jt.points = [point]
     request.joint_trajectory = jt
+    _imitate_hands_state["pending_rad"] = dict(zip(names, rads))
+    _imitate_hands_state["pending_no_hand"] = is_no_hand_send
     _imitate_hands_state["future"] = apply_joint_trajectory_client.call_async(request)
+    if _imitate_hands_state["future"] is not None and _imitate_hands_state[
+        "future"
+    ].done():
+        _settle_pending()
 `;
 
 // set-solid-state-relay

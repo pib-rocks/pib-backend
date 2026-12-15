@@ -6,6 +6,7 @@ import threading
 from typing import Any, Callable, Optional
 
 from datatypes.msg import ChatIsListening
+from pib_api_client import voice_assistant_client
 from pib_hermes_config.live_session import (
     VOICE_MODE_LIVE,
     channel_turn_on_allowed,
@@ -552,13 +553,12 @@ class AssistantTurnCallbacksMixin:
             self.get_logger().error("update_state: turning ON but no chat_id available")
             return False
 
-        # Always resolve the target personality when turning ON (we may be switching chats/models)
+        # Always resolve the target personality when turning ON (we may be switching chats/models).
+        # The client is imported here: assistant.py no longer re-exports it (PR-2260).
         (
             is_success,
             pers,
-        ) = _assistant().voice_assistant_client.get_personality_from_chat(
-            effective_chat_id
-        )
+        ) = voice_assistant_client.get_personality_from_chat(effective_chat_id)
         if not is_success or pers is None:
             self.get_logger().error(f"no personality with chat id {effective_chat_id}")
             return False

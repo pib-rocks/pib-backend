@@ -1,6 +1,11 @@
 import {Block} from "blockly/core/block";
 import {Order, pythonGenerator} from "blockly/python";
-import {imitate_hands, start_model, stop_model} from "./model-generators";
+import {
+    get_face_recognition_detections,
+    imitate_hands,
+    start_model,
+    stop_model,
+} from "./model-generators";
 import {STOP_ALL_MODELS_VALUE} from "../program-blocks/model-blocks";
 
 type MockGenerator = typeof pythonGenerator & {
@@ -95,6 +100,37 @@ describe("model generators", () => {
         expect(declarations).not.toContain("models.stop_model(");
     });
 
+    it("generates get_face_recognition_detections with the crop topic", () => {
+        const generator = createGenerator();
+
+        expect(
+            get_face_recognition_detections({} as Block, generator),
+        ).toEqual(["get_face_recognition_detections()", Order.FUNCTION_CALL]);
+
+        const declarations = definitions(generator);
+        expect(declarations).toContain("import sys");
+        expect(declarations).toContain("import logging");
+        expect(declarations).toContain("import rclpy");
+        expect(declarations).toContain("import time");
+        expect(declarations).toContain(
+            "from datatypes.msg import DetectionArray",
+        );
+        expect(declarations).toContain(
+            '"/detections/face_recognition_crop"',
+        );
+        expect(declarations).toContain(
+            "subscription = node.create_subscription(",
+        );
+        expect(declarations).toContain(
+            "node.destroy_subscription(subscription)",
+        );
+        expect(declarations).toContain(
+            "logging.warning(\"no face recognition detections received\")",
+        );
+        expect(declarations).toContain("detection.label");
+        expect(declarations).toContain("for detection in message.detections");
+    });
+
     it("generates imitate_hands with side and parts", () => {
         const generator = createGenerator();
 
@@ -114,6 +150,28 @@ describe("model generators", () => {
         expect(declarations).toContain("/detections/hand_tracking_fast");
         expect(declarations).toContain("def imitate_hands(side: str = \"both\", parts: str = \"all\") -> None:");
         expect(declarations).toContain("_imitate_hands_state");
-        expect(declarations).toContain("cdeg * math.pi / 18000.0");
+        // Native joint-space radians, never legacy zero-centered centidegrees.
+        expect(declarations).not.toContain("cdeg * math.pi / 18000.0");
+        expect(declarations).toContain("_JOINT_LIMITS_RAD");
+        expect(declarations).toContain('"shoulder_vertical_left": (0.0, 3.14159)');
+        expect(declarations).toContain('"elbow_left": (0.0, 2.35619)');
+        expect(declarations).toContain('"upper_arm_left_rotation": (-1.5708, 1.5708)');
+        expect(declarations).toContain('"index_left_stretch": (0.0, 1.5708)');
+        expect(declarations).toContain('"thumb_left_opposition": (0.0, 2.0944)');
+        expect(declarations).toContain("point.positions = rads");
+        expect(declarations).toContain(
+            "def _clamp_joint(name, val_rad):",
+        );
+
+        // Rejection handling: only an accepted response may move the deadband
+        // baseline, otherwise a rejected trajectory would never be retried.
+        expect(declarations).toContain("def _settle_pending() -> None:");
+        expect(declarations).toContain('"pending_rad": None');
+        expect(declarations).toContain('"pending_no_hand": False');
+        expect(declarations).toContain('"last_rad": {}');
+        expect(declarations).toContain('"last_reject_log": 0.0');
+        expect(declarations).toContain("logging.warning(");
+        expect(declarations).toContain('_imitate_hands_state["last_rad"].update(pending_rad)');
+        expect(declarations).toContain('_imitate_hands_state["pending_rad"] = dict(zip(names, rads))');
     });
 });

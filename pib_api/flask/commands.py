@@ -56,6 +56,7 @@ from default_pose_constants import (
 )
 from model.button_program_model import ButtonProgram
 from model.smart_home_device_model import SmartHomeDevice  # noqa: F401
+from service.joint_service import JointCatalogueError, seed_joint_data
 from service.microphone_array_service import seed_desired_state
 
 logger = logging.getLogger(__name__)
@@ -91,6 +92,7 @@ def seed_db() -> None:
     _create_button_program_data(profile)
     set_property(HARDWARE_VARIANT_KEY, variant, source)
     seed_desired_state(profile)
+    seed_joint_data(db.session)
     db.session.commit()
     print("Seeded the database with default data.")
 
@@ -136,6 +138,7 @@ def seed_hardware(variant: str, force: bool) -> None:
         _rebuild_button_programs(profile)
         _delete_obsolete_controllers(profile, controller_stats)
         set_property(HARDWARE_VARIANT_KEY, variant, "command")
+        joint_stats = seed_joint_data(db.session)
 
         protected_after = _protected_counts()
         orphaned_motor_names = _orphaned_motor_position_names()
@@ -145,6 +148,9 @@ def seed_hardware(variant: str, force: bool) -> None:
                 + ", ".join(orphaned_motor_names)
             )
         db.session.commit()
+    except JointCatalogueError as error:
+        db.session.rollback()
+        raise click.ClickException(str(error)) from error
     except Exception:
         db.session.rollback()
         raise
@@ -165,6 +171,12 @@ def seed_hardware(variant: str, force: bool) -> None:
         f"{motor_stats['updated']} updated, "
         f"{motor_stats['deleted']} deleted"
     )
+    click.echo(
+        "Joints: "
+        f"{joint_stats['definitions']['created']} definitions created, "
+        f"{joint_stats['bindings']['created']} bindings created, "
+        f"{joint_stats['calibrations']['created']} calibrations created"
+    )
     click.echo(f"Backup: {backup_path}")
     click.echo(
         "Protected counts unchanged: "
@@ -172,6 +184,41 @@ def seed_hardware(variant: str, force: bool) -> None:
             f"{name}={'yes' if protected_before[name] == protected_after[name] else 'NO'}"
             for name in protected_before
         )
+    )
+
+
+@app.cli.command("seed_joints")
+def seed_joints() -> None:
+    """Seed the joint definition, the variant bindings and missing calibrations.
+
+    Safe to run on an existing database: the definition and the binding are
+    restored from the release, a calibration this robot already measured is left
+    untouched.
+    """
+    try:
+        stats = seed_joint_data(db.session)
+        db.session.commit()
+    except JointCatalogueError as error:
+        db.session.rollback()
+        raise click.ClickException(str(error)) from error
+    except Exception:
+        db.session.rollback()
+        raise
+
+    click.echo(
+        "Joint definitions: "
+        f"{stats['definitions']['created']} created, "
+        f"{stats['definitions']['updated']} updated"
+    )
+    click.echo(
+        "Variant bindings: "
+        f"{stats['bindings']['created']} created, "
+        f"{stats['bindings']['updated']} updated"
+    )
+    click.echo(
+        "Joint calibrations: "
+        f"{stats['calibrations']['created']} created, "
+        f"{stats['calibrations']['preserved']} preserved"
     )
 
 

@@ -113,8 +113,12 @@ describe("move_motor generator", () => {
       'apply_joint_trajectory("turn_head_motor", get_joint_position(\'turn_head_motor\') + 250)\n',
     );
     const defs = Object.values(generator.definitions_).join("\n");
-    expect(defs).toContain("get_joint_position_client.call_async");
-    expect(defs).toContain("return centidegrees_to_degrees(response.position)");
+    // Native joint degrees come from /joint_states via Telemetry; the ROS
+    // GetJointPosition service only reports legacy motor centidegrees.
+    expect(defs).toContain("from pib_sdk.telemetry import Telemetry");
+    expect(defs).toContain("telemetry.get_position_deg(motor_name)");
+    expect(defs).not.toContain("get_joint_position_client");
+    expect(defs).not.toContain("centidegrees_to_degrees");
   });
 
   it("maps TILT_FORWARD_HEAD to tilt_forward_motor", () => {
