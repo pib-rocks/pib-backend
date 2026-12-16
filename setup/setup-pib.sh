@@ -26,9 +26,9 @@ load_hardware_variant_resolver() {
   local target="$download_dir/resolve_hardware_variant.sh"
 
   if command -v curl >/dev/null 2>&1; then
-    curl -fsSL "$url" -o "$target" 2>/dev/null
+    curl_with_retry "$url" -o "$target" 2>/dev/null
   elif command -v wget >/dev/null 2>&1; then
-    wget -q "$url" -O "$target" 2>/dev/null
+    wget -q --tries=5 --timeout=20 --retry-connrefused "$url" -O "$target" 2>/dev/null
   fi
 
   if [ -s "$target" ]; then
@@ -87,6 +87,116 @@ function print() {
 
 function command_exists() {
     command -v "$@" >/dev/null 2>&1
+}
+
+# ---- retry helpers (PR-2448) ---------------------------------------------------------------
+# The robot's link is Wi-Fi. One download from GitHub, one apt mirror or one git fetch used
+# to abort the whole install; these helpers retry the transient failures and are configured
+# through the environment so the unit tests run them with sleeps set to 0.
+#
+#   PIB_CURL_RETRIES / PIB_CURL_RETRY_DELAY  curl --retry count and seconds between tries
+#   PIB_CURL_CONNECT_TIMEOUT / PIB_CURL_MAX_TIME
+#   PIB_GIT_RETRIES / PIB_GIT_RETRY_DELAY    git attempts and seconds between them
+
+# curl_with_retry ARGS...: curl with retries, and with one IPv4 retry when the connection
+# itself failed (7) - on a host whose IPv6 route is broken curl picks AAAA and never
+# connects, while `-4` succeeds.
+function curl_with_retry() {
+  local status=0
+  local -a arguments=("$@")
+  local has_ipv4=false argument
+
+  for argument in "${arguments[@]}"; do
+    case "$argument" in
+      -4 | --ipv4) has_ipv4=true ;;
+    esac
+  done
+
+  curl -fsSL \
+    --retry "${PIB_CURL_RETRIES:-5}" \
+    --retry-delay "${PIB_CURL_RETRY_DELAY:-3}" \
+    --retry-all-errors \
+    --connect-timeout "${PIB_CURL_CONNECT_TIMEOUT:-15}" \
+    --max-time "${PIB_CURL_MAX_TIME:-300}" \
+    "${arguments[@]}" || status=$?
+  if [ "$status" -eq 7 ] && [ "$has_ipv4" = false ]; then
+    print WARN "curl could not connect (IPv4/IPv6?); retrying once with -4: $*"
+    status=0
+    curl -fsSL -4 \
+      --retry "${PIB_CURL_RETRIES:-5}" \
+      --retry-delay "${PIB_CURL_RETRY_DELAY:-3}" \
+      --retry-all-errors \
+      --connect-timeout "${PIB_CURL_CONNECT_TIMEOUT:-15}" \
+      --max-time "${PIB_CURL_MAX_TIME:-300}" \
+      "${arguments[@]}" || status=$?
+  fi
+  return "$status"
+}
+
+# git_with_retry ARGS...: git with a bounded retry for transport/DNS/TLS failures. Exit 2 is
+# `git ls-remote --exit-code` answering "the remote is fine, that ref is not there", so it is
+# returned at once - retrying would only turn one missing ref into four network round trips.
+function git_with_retry() {
+  local attempt=1 status=0
+  local retries="${PIB_GIT_RETRIES:-4}"
+  local delay="${PIB_GIT_RETRY_DELAY:-3}"
+
+  case "$retries" in
+    '' | *[!0-9]*) retries=4 ;;
+  esac
+  [ "$retries" -ge 1 ] || retries=1
+  case "$delay" in
+    '' | *[!0-9]*) delay=3 ;;
+  esac
+
+  while :; do
+    status=0
+    git "$@" || status=$?
+    if [ "$status" -eq 0 ] || [ "$status" -eq 2 ]; then
+      return "$status"
+    fi
+    if [ "$attempt" -ge "$retries" ]; then
+      return "$status"
+    fi
+    print WARN "git $* failed (exit ${status}); retrying in ${delay}s (attempt ${attempt}/${retries})"
+    sleep "$delay"
+    attempt=$((attempt + 1))
+  done
+}
+
+# Runs configure_host_network_resilience() from set_system_settings.sh as an early step.
+# set_system_settings.sh is functions only, and PIB_SYSTEM_SETTINGS_DEFINE_ONLY keeps this
+# source from running the whole set_system_settings() function here; the "Adjust system
+# settings" step later still does, so the drop-ins are repaired on every run (PR-2448).
+function configure_early_host_network_resilience() {
+  local candidates=(
+    "$SETUP_SCRIPT_DIR/installation_scripts/set_system_settings.sh"
+    "$SETUP_INSTALLATION_DIR/set_system_settings.sh"
+  )
+  local settings_script="" candidate
+  local previous_define_only="${PIB_SYSTEM_SETTINGS_DEFINE_ONLY:-}"
+
+  for candidate in "${candidates[@]}"; do
+    if [ -n "$candidate" ] && [ -f "$candidate" ]; then
+      settings_script="$candidate"
+      break
+    fi
+  done
+  if [ -z "$settings_script" ]; then
+    print WARN "set_system_settings.sh is missing; host network resilience was not configured"
+    return 0
+  fi
+
+  PIB_SYSTEM_SETTINGS_DEFINE_ONLY=1
+  export PIB_SYSTEM_SETTINGS_DEFINE_ONLY
+  # shellcheck source=/dev/null
+  source "$settings_script"
+  if [ -n "$previous_define_only" ]; then
+    PIB_SYSTEM_SETTINGS_DEFINE_ONLY="$previous_define_only"
+  else
+    unset PIB_SYSTEM_SETTINGS_DEFINE_ONLY
+  fi
+  configure_host_network_resilience
 }
 
 # require_nonempty NAME...: fail loudly when a variable a file operation is about to use is
@@ -477,7 +587,16 @@ function install_system_packages() {
     # and for running Jest/Blockly generator tests without a Docker fallback.
     if ! command_exists node; then
         print INFO "Installing Node.js (LTS) via NodeSource"
-        curl -fsSL https://deb.nodesource.com/setup_lts.x | sudo -E bash - >/dev/null 2>&1
+        # Fetch first, then run: a `curl | bash` that stalls mid-stream leaves bash
+        # executing a truncated script (PR-2448).
+        local nodesource_script
+        nodesource_script="$(mktemp)" || return 1
+        if curl_with_retry https://deb.nodesource.com/setup_lts.x -o "$nodesource_script"; then
+            sudo -E bash "$nodesource_script" >/dev/null 2>&1 || print WARN "NodeSource setup script failed"
+        else
+            print WARN "could not download the NodeSource setup script"
+        fi
+        rm -f "$nodesource_script"
         sudo apt-get install -y nodejs >/dev/null
         if command_exists node; then
             print SUCCESS "Node.js $(node --version) installed"
@@ -526,8 +645,10 @@ function install_locale() {
 # Resolve the highest semantic release tag (vX.Y.Z) shared by both FRONTEND and BACKEND.
 function resolve_latest_paired_release_tag() {
   local frontend_tags backend_tags shared_tag
-  frontend_tags="$(git ls-remote --tags --refs "$FRONTEND" 2>/dev/null | awk -F'refs/tags/' 'NF == 2 {print $2}' | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' | sort -u || true)"
-  backend_tags="$(git ls-remote --tags --refs "$BACKEND" 2>/dev/null | awk -F'refs/tags/' 'NF == 2 {print $2}' | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' | sort -u || true)"
+  local git_bin=git
+  declare -F git_with_retry >/dev/null 2>&1 && git_bin=git_with_retry
+  frontend_tags="$("$git_bin" ls-remote --tags --refs "$FRONTEND" 2>/dev/null | awk -F'refs/tags/' 'NF == 2 {print $2}' | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' | sort -u || true)"
+  backend_tags="$("$git_bin" ls-remote --tags --refs "$BACKEND" 2>/dev/null | awk -F'refs/tags/' 'NF == 2 {print $2}' | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' | sort -u || true)"
   if [ -z "$frontend_tags" ] || [ -z "$backend_tags" ]; then
     return 1
   fi
@@ -539,7 +660,11 @@ function resolve_latest_paired_release_tag() {
 function remote_ref_exists() {
   local remote="$1"
   local ref="$2"
-  git ls-remote --exit-code --heads --tags "$remote" "$ref" >/dev/null 2>&1
+  local git_bin=git
+  declare -F git_with_retry >/dev/null 2>&1 && git_bin=git_with_retry
+  # `ls-remote --exit-code` answers 2 when the remote is reachable and the ref is absent;
+  # git_with_retry returns that at once instead of retrying it.
+  "$git_bin" ls-remote --exit-code --heads --tags "$remote" "$ref" >/dev/null 2>&1
 }
 
 # ---- installed revision facts ---------------------------------------------------------------
@@ -736,14 +861,28 @@ function clone_repositories() {
     print INFO "${APP_DIR} created"
   fi
 
-  git clone -b "$BRANCH_BACKEND" "$BACKEND" "$BACKEND_DIR" || print WARN "pib-backend repository already exists"
+  # Only clone when the checkout is absent: a second setup run used to run `git clone`
+  # into an existing directory, fail, and print "already exists". A clone that fails on
+  # the network is retried by git_with_retry when that helper is available (the unit
+  # tests cut clone_repositories out of this script without it).
+  local git_bin=git
+  declare -F git_with_retry >/dev/null 2>&1 && git_bin=git_with_retry
+  if [ -d "$BACKEND_DIR/.git" ]; then
+    print INFO "pib-backend repository already exists"
+  else
+    "$git_bin" clone -b "$BRANCH_BACKEND" "$BACKEND" "$BACKEND_DIR" || print WARN "pib-backend repository already exists"
+  fi
   # No --recurse-submodules: neither repository has a .gitmodules, so the flag and
   # the explicit `git submodule update --init --recursive` that used to follow it
   # were both no-ops. The update path still runs `git submodule update --init
   # --recursive` on the frontend (setup/update_runner.sh, setup/update-pib.sh), and
   # that one reads .gitmodules from the working tree - so a submodule added later
   # would be initialised by the first update.
-  git clone -b "$BRANCH_FRONTEND" "$FRONTEND" "$FRONTEND_DIR" || print WARN "cerebra repository already exists"
+  if [ -d "$FRONTEND_DIR/.git" ]; then
+    print INFO "cerebra repository already exists"
+  else
+    "$git_bin" clone -b "$BRANCH_FRONTEND" "$FRONTEND" "$FRONTEND_DIR" || print WARN "cerebra repository already exists"
+  fi
 
   local blockly_blocks="$BACKEND_DIR/pib_blockly/pib_blockly_server/src/pib-blockly/program-blocks/custom-blocks.ts"
   if [ ! -f "$blockly_blocks" ]; then
@@ -855,13 +994,15 @@ function seed_homeassistant_minimal_config() {
 # Hermes MCP, and host scripts can import them without sys.path hacks.
 function install_pib_python_packages() {
   print INFO "Installing pib-sdk and pib_mcp_server into system Python"
-  pip install --break-system-packages pib-sdk \
+  # PIP_RETRIES/PIP_TIMEOUT: pip's default gives up on the first stalled read, and the Pi's
+  # Wi-Fi stalls while the wheels come down (PR-2448).
+  PIP_RETRIES=10 PIP_TIMEOUT=60 pip install --break-system-packages pib-sdk \
     || print WARN "failed to install pib-sdk"
-  pip install --break-system-packages -e "$BACKEND_DIR/pib_capability" \
+  PIP_RETRIES=10 PIP_TIMEOUT=60 pip install --break-system-packages -e "$BACKEND_DIR/pib_capability" \
     || print WARN "failed to install pib_capability"
-  pip install --break-system-packages -e "$BACKEND_DIR/pib_mcp_server" \
+  PIP_RETRIES=10 PIP_TIMEOUT=60 pip install --break-system-packages -e "$BACKEND_DIR/pib_mcp_server" \
     || print WARN "failed to install pib_mcp_server"
-  pip install --break-system-packages -e "$BACKEND_DIR/pib_memory" \
+  PIP_RETRIES=10 PIP_TIMEOUT=60 pip install --break-system-packages -e "$BACKEND_DIR/pib_memory" \
     || print WARN "failed to install pib_memory"
   print SUCCESS "Installed pib Python packages system-wide"
 }
@@ -1058,16 +1199,27 @@ function install_hermes_cli() {
   # Official installer downloads Node as a .tar.xz; curl is already installed above.
   sudo apt-get install -y xz-utils >/dev/null
 
-  # Match the NodeSource install style already used in this file (curl | bash).
+  # The installer is fetched first and then run. A `curl | bash` that stalls mid-stream
+  # leaves bash executing a truncated script (PR-2448); the retries live in curl_with_retry.
   # --skip-setup keeps provisioning non-interactive; credentials come later.
   # --skip-browser skips Playwright — the voice path does not need Chromium.
   # sudo resets PATH to secure_path, so ~/.local/bin is put back explicitly: the installer
   # (and the uv tool installs it runs) otherwise warn once per tool that it is not on PATH.
-  if ! sudo -u pib -H bash -c \
-    'export PATH="$HOME/.local/bin:$PATH"; curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash -s -- --skip-setup --skip-browser'; then
+  local hermes_installer
+  hermes_installer="$(mktemp)" || return 1
+  chmod 0644 "$hermes_installer"
+  if ! curl_with_retry https://hermes-agent.nousresearch.com/install.sh -o "$hermes_installer"; then
+    rm -f "$hermes_installer"
+    print ERROR "could not download the Hermes CLI installer"
+    return 1
+  fi
+  if ! sudo -u pib -H bash -c 'export PATH="$HOME/.local/bin:$PATH"; bash "$1" --skip-setup --skip-browser' \
+    hermes-installer "$hermes_installer"; then
+    rm -f "$hermes_installer"
     print ERROR "Hermes CLI installer failed"
     return 1
   fi
+  rm -f "$hermes_installer"
 
   sudo -u pib -H mkdir -p "$hermes_profiles"
 
@@ -1121,7 +1273,7 @@ function setup_pib_marimo_service() {
     if ! /usr/bin/python3 -m pip --version >/dev/null 2>&1; then
       sudo apt-get install -y python3-pip || return 1
     fi
-    if ! /usr/bin/python3 -m pip install --break-system-packages 'marimo>=0.10.0'; then
+    if ! PIP_RETRIES=10 PIP_TIMEOUT=60 /usr/bin/python3 -m pip install --break-system-packages 'marimo>=0.10.0'; then
       print ERROR "could not install marimo for /usr/bin/python3"
       return 1
     fi
@@ -1198,7 +1350,21 @@ function install_DBbrowser() {
 }
 
 function install_tinkerforge() {
-  wget https://download.tinkerforge.com/apt/$(. /etc/os-release; echo $ID)/tinkerforge.asc -q -O - | sudo tee /etc/apt/trusted.gpg.d/tinkerforge.asc > /dev/null
+  local distro_id key_file
+  distro_id="$(. /etc/os-release; echo "$ID")"
+  # curl_with_retry replaces the bare wget: the key download is the step that failed on a
+  # stalled Wi-Fi link, and `wget -O -` cannot retry a truncated stream (PR-2448).
+  key_file="$(mktemp)" || return 1
+  if ! curl_with_retry "https://download.tinkerforge.com/apt/${distro_id}/tinkerforge.asc" -o "$key_file"; then
+    rm -f "$key_file"
+    print ERROR "could not download the Tinkerforge APT key"
+    return 1
+  fi
+  sudo install -o root -g root -m 0644 "$key_file" /etc/apt/trusted.gpg.d/tinkerforge.asc || {
+    rm -f "$key_file"
+    return 1
+  }
+  rm -f "$key_file"
   echo "deb https://download.tinkerforge.com/apt/$(. /etc/os-release; echo $ID $VERSION_CODENAME) main" | sudo tee /etc/apt/sources.list.d/tinkerforge.list
   sudo apt-get update
   sudo apt-get install -y brickd brickv python3-tinkerforge
@@ -1536,13 +1702,13 @@ function fetch_and_unpack_model_asset() {
   print INFO "Fetching OAK model asset ${tag} from ${url}"
   archive="$(mktemp)"
   if command_exists curl; then
-    if ! curl -fsSL "$url" -o "$archive"; then
+    if ! curl_with_retry "$url" -o "$archive"; then
       rm -f "$archive"
       print ERROR "could not download the OAK model asset from ${url}"
       return 1
     fi
   elif command_exists wget; then
-    if ! wget -q "$url" -O "$archive"; then
+    if ! wget -q --tries=5 --timeout=20 --retry-connrefused "$url" -O "$archive"; then
       rm -f "$archive"
       print ERROR "could not download the OAK model asset from ${url}"
       return 1
@@ -2028,6 +2194,12 @@ fi
 
 # First step on purpose: everything below runs commands that honour LC_ALL.
 run_step "Generate locale en_US.UTF-8" install_locale || print ERROR "failed to install locale"
+
+# PR-2448: the apt/gai.conf/NetworkManager drop-ins go in before the first package download,
+# so install_system_packages and every fetch below inherit the retries and the IPv4
+# preference. It runs again in "Adjust system settings" to repair an installed robot.
+run_step "Configure host network resilience" configure_early_host_network_resilience ||
+  print WARN "failed to configure host network resilience"
 
 printf '%s\n' "$PIB_HARDWARE_VARIANT" |
   sudo tee /etc/pib_hardware_variant >/dev/null

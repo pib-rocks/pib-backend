@@ -160,3 +160,85 @@ def test_compose_build_sections_match_specs():
         build = services[service]["build"]
         assert build["context"] == ("." if context == "." else f"./{context}")
         assert build["dockerfile"] == f"./{dockerfile}"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "dial tcp [2600:1f18:2148:bc02:3d7:13c8:6e9c:7e87]:443: connect: network is unreachable",
+            helper.PULL_FAILURE_TRANSIENT_NETWORK,
+        ),
+        (
+            "lookup ghcr.io on 192.168.1.1:53: read udp 192.168.1.28:12345->192.168.1.1:53: i/o timeout",
+            helper.PULL_FAILURE_TRANSIENT_NETWORK,
+        ),
+        (
+            "Get https://ghcr.io/v2/: net/http: timeout awaiting response headers",
+            helper.PULL_FAILURE_TRANSIENT_NETWORK,
+        ),
+        (
+            "net/http: TLS handshake timeout",
+            helper.PULL_FAILURE_TRANSIENT_NETWORK,
+        ),
+        (
+            "Error response from daemon: Get https://ghcr.io/v2/: unexpected EOF",
+            helper.PULL_FAILURE_TRANSIENT_NETWORK,
+        ),
+        (
+            "Error response from daemon: toomanyrequests: 429 Too Many Requests",
+            helper.PULL_FAILURE_TRANSIENT_NETWORK,
+        ),
+        (
+            "Error response from daemon: Get https://ghcr.io/v2/: not found (net/http: TLS handshake timeout)",
+            helper.PULL_FAILURE_TRANSIENT_NETWORK,
+        ),
+        (
+            "Error response from daemon: manifest for ghcr.io/pib-rocks/pib-backend-app:v0.7.22 not found: manifest unknown",
+            helper.PULL_FAILURE_MANIFEST_MISSING,
+        ),
+        (
+            "Error response from daemon: manifest for ghcr.io/pib-rocks/pib-backend-app:v0.429.0 not found: manifest unknown",
+            helper.PULL_FAILURE_MANIFEST_MISSING,
+        ),
+        (
+            "Error response from daemon: pull access denied for ghcr.io/pib-rocks/pib-backend-app, repository does not exist",
+            helper.PULL_FAILURE_MANIFEST_MISSING,
+        ),
+        (
+            "something completely unrelated failed with exit 1",
+            helper.PULL_FAILURE_UNKNOWN,
+        ),
+        ("", helper.PULL_FAILURE_UNKNOWN),
+    ],
+)
+def test_classify_pull_failure(text: str, expected: str):
+    assert helper.classify_pull_failure(text) == expected
+
+
+def test_should_fallback_to_build():
+    assert helper.should_fallback_to_build(helper.PULL_FAILURE_MANIFEST_MISSING) is True
+    assert (
+        helper.should_fallback_to_build(helper.PULL_FAILURE_TRANSIENT_NETWORK) is False
+    )
+    assert (
+        helper.should_fallback_to_build(
+            helper.PULL_FAILURE_TRANSIENT_NETWORK, allow_network_fallback=True
+        )
+        is True
+    )
+    assert helper.should_fallback_to_build(helper.PULL_FAILURE_UNKNOWN) is True
+
+
+def test_cli_classify_pull_reads_stdin():
+    import subprocess
+
+    result = subprocess.run(
+        [sys.executable, str(HELPER_PATH), "classify-pull"],
+        input="lookup ghcr.io on 192.168.1.1:53: i/o timeout\n",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0
+    assert result.stdout.strip() == helper.PULL_FAILURE_TRANSIENT_NETWORK

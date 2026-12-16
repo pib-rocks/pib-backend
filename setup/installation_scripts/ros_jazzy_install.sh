@@ -112,8 +112,20 @@ function install_ros_jazzy() {
     local rospian_key="/usr/share/keyrings/rospian-archive-keyring.gpg"
 
     if [ ! -f "$rospian_key" ]; then
-        curl -fsSL https://rospian.github.io/rospian-repo/public/rospian-archive-keyring.asc \
-            | gpg --dearmor | sudo tee "$rospian_key" >/dev/null
+        # curl_with_retry comes from setup-pib.sh; the fallback keeps the script usable on
+        # its own (PR-2448: the key download was the step a stalled link killed).
+        local key_asc
+        key_asc="$(mktemp)" || return 1
+        if declare -F curl_with_retry >/dev/null 2>&1; then
+            curl_with_retry https://rospian.github.io/rospian-repo/public/rospian-archive-keyring.asc \
+                -o "$key_asc" || { rm -f "$key_asc"; print ERROR "could not download the Rospian GPG key"; return 1; }
+        else
+            curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 15 \
+                https://rospian.github.io/rospian-repo/public/rospian-archive-keyring.asc \
+                -o "$key_asc" || { rm -f "$key_asc"; print ERROR "could not download the Rospian GPG key"; return 1; }
+        fi
+        gpg --dearmor < "$key_asc" | sudo tee "$rospian_key" >/dev/null
+        rm -f "$key_asc"
         print INFO "Added Rospian GPG key"
     fi
 
