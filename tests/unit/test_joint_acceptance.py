@@ -7,8 +7,6 @@ the calls it got. That is what lets the safe-default rules be held by a test:
 
 - nothing moves without ``--confirm-motion``,
 - nothing moves while the preflight is red,
-- ``--mode step`` never verifies a joint,
-- ``--mode full`` verifies only after every required check passed,
 - ``/joint_states`` radians are the measurement, ``/get_all_joint_positions`` is
   not.
 """
@@ -28,9 +26,6 @@ TOOL_PATH = REPO_ROOT / "tools" / "joint_acceptance.py"
 
 #: The acceptance values of the release for the two joints used here: an elbow
 #: (0..135 deg, zero at 45 deg) and a finger stretch (0..90 deg, zero at 0).
-#: ``verified`` is true because the driver refuses to command a joint no
-#: calibration has confirmed, so only a confirmed joint can be measured by a
-#: motion run; the unverified case has its own test.
 ELBOW = {
     "key": "elbow_left",
     "urdfJoint": "dof_elbow_left",
@@ -39,7 +34,6 @@ ELBOW = {
     "zeroRad": 0.7854,
     "mechanicalMinRad": -0.1,
     "mechanicalMaxRad": 2.4,
-    "verified": True,
 }
 FINGER = {
     "key": "index_left_stretch",
@@ -49,7 +43,6 @@ FINGER = {
     "zeroRad": 0.0,
     "mechanicalMinRad": 0.0,
     "mechanicalMaxRad": 1.6,
-    "verified": True,
 }
 
 
@@ -72,20 +65,17 @@ def _payload(*entries: dict, variant: str = "pib5edu") -> dict:
 
 
 class _FakeApi:
-    """The three routes the runner uses, answering from a script."""
+    """The routes the runner uses, answering from a script."""
 
     def __init__(
         self,
         *,
         preflight_ok: bool = True,
         payload: dict | None = None,
-        verify_verified: bool = True,
     ) -> None:
         self.preflight_ok = preflight_ok
         self.payload = payload if payload is not None else _payload(ELBOW, FINGER)
-        self.verify_verified = verify_verified
         self.calls: list[tuple] = []
-        self.verify_bodies: list[dict] = []
 
     def preflight(self) -> dict:
         self.calls.append(("preflight",))
@@ -99,16 +89,6 @@ class _FakeApi:
     def joints(self) -> dict:
         self.calls.append(("joints",))
         return self.payload
-
-    def verify(self, key, checks, *, operator=None, note=None) -> dict:
-        self.calls.append(("verify", key))
-        self.verify_bodies.append(
-            {"key": key, "checks": dict(checks), "operator": operator, "note": note}
-        )
-        return {"key": key, "verified": self.verify_verified}
-
-    def verified_keys(self) -> list[str]:
-        return [call[1] for call in self.calls if call[0] == "verify"]
 
 
 class _FakeRos:
@@ -233,7 +213,7 @@ def test_the_payload_is_read_in_radians_and_keeps_the_zero(tool):
             "variant": "pib5edu",
             "joints": [
                 {
-                    **{**ELBOW, "verified": False},
+                    **ELBOW,
                     "source": "cad+servo",
                     # A field the runner does not use must not make it refuse.
                     "mechanicalMinRad": None,
@@ -247,7 +227,6 @@ def test_the_payload_is_read_in_radians_and_keeps_the_zero(tool):
     assert joints[0].zero_rad == pytest.approx(0.7854)
     assert joints[0].min_rad == 0.0
     assert joints[0].max_rad == pytest.approx(2.35619)
-    assert joints[0].verified is False
 
 
 @pytest.mark.parametrize(
@@ -457,7 +436,6 @@ def test_without_confirm_motion_nothing_moves_and_only_reads_happen(tool):
 
     assert outcome.exit_code == tool.EXIT_PASS
     assert ros.moves == []
-    assert api.verified_keys() == []
     assert [call[0] for call in api.calls] == ["preflight", "joints"]
     report = outcome.report
     assert report["pass"] is True
@@ -480,7 +458,6 @@ def test_a_dry_run_never_moves_even_with_confirm_motion(tool):
 
     assert outcome.exit_code == tool.EXIT_PASS
     assert ros.moves == []
-    assert api.verified_keys() == []
     assert outcome.report["motionRequested"] is False
 
 
@@ -523,8 +500,8 @@ def test_the_preflight_is_asked_before_the_joints_and_before_any_move(tool):
     )
 
     assert outcome.exit_code == tool.EXIT_PASS
-    # preflight, joints, verify - and nothing else, in that order.
-    assert [call[0] for call in api.calls] == ["preflight", "joints", "verify"]
+    # preflight, joints - and nothing else, in that order.
+    assert [call[0] for call in api.calls] == ["preflight", "joints"]
     assert ros.moves
 
 
@@ -548,7 +525,6 @@ def test_a_python_without_ros_is_a_blocked_report_not_a_crash(tool):
     # The read-only checks did run, and the variant they named is kept.
     assert outcome.report["variant"] == "pib5edu"
     assert outcome.report["preflight"]["ok"] is True
-    assert api.verified_keys() == []
 
 
 def test_a_motion_run_has_to_name_its_joints(tool):
@@ -583,7 +559,7 @@ def test_a_tolerance_the_step_cannot_beat_is_refused(tool):
 # --- step mode ---------------------------------------------------------------
 
 
-def test_step_mode_moves_out_and_back_and_never_verifies(tool):
+def test_step_mode_moves_out_and_back(tool):
     ros = _FakeRos({"elbow_left": 0.9})
 
     outcome, api, ros = _run(
@@ -598,14 +574,8 @@ def test_step_mode_moves_out_and_back_and_never_verifies(tool):
     assert [key for key, _ in ros.moves] == ["elbow_left", "elbow_left"]
     assert ros.moves[0][1] == pytest.approx(0.9 + math.radians(5.0))
     assert ros.moves[1][1] == pytest.approx(0.9)
-    # A step is not a verification, however well it went.
-    assert api.verified_keys() == []
     entry = outcome.report["joints"][0]
     assert entry["pass"] is True
-    # The verdict is exactly what it was: a step neither sets nor clears it.
-    assert entry["verifiedBefore"] is True
-    assert entry["verifiedAfter"] is True
-    assert entry["verificationRequested"] is False
     assert entry["checks"] == {}
     assert entry["returnedToStart"] is True
     assert [step["name"] for step in entry["steps"]] == ["step_positive", "return"]
@@ -625,7 +595,7 @@ def test_step_mode_reports_the_error_of_every_measurement(tool):
     assert first["directionOk"] is True
 
 
-def test_a_joint_that_does_not_arrive_stops_the_run_without_verifying(tool):
+def test_a_joint_that_does_not_arrive_stops_the_run(tool):
     ros = _FakeRos({"elbow_left": 0.9}, stuck=True)
 
     outcome, api, ros = _run(
@@ -638,12 +608,8 @@ def test_a_joint_that_does_not_arrive_stops_the_run_without_verifying(tool):
 
     assert outcome.exit_code == tool.EXIT_FAIL
     assert len(ros.moves) == 1
-    assert api.verified_keys() == []
     entry = outcome.report["joints"][0]
     assert entry["pass"] is False
-    # The verdict is untouched: nothing was verified, and nothing was withdrawn.
-    assert entry["verifiedBefore"] is True
-    assert entry["verifiedAfter"] is True
     assert entry["steps"][0]["settled"] is False
     assert entry["steps"][0]["passed"] is False
     assert "did not reach" in entry["error"]
@@ -667,7 +633,6 @@ def test_a_driver_refusal_is_reported_and_nothing_after_it_is_sent(tool):
 
     assert outcome.exit_code == tool.EXIT_FAIL
     assert len(ros.moves) == 2
-    assert api.verified_keys() == []
     entry = outcome.report["joints"][0]
     assert entry["pass"] is False
     assert entry["errorCode"] == "motion_refused"
@@ -675,68 +640,6 @@ def test_a_driver_refusal_is_reported_and_nothing_after_it_is_sent(tool):
     assert [step["passed"] for step in entry["steps"]] == [True, False]
     # The refused target carries where the joint actually was, not a guess.
     assert entry["steps"][1]["measuredRad"] == pytest.approx(0.9 + math.radians(5.0))
-
-
-def test_an_unverified_joint_is_warned_about_and_the_driver_decides(tool):
-    """The runner does not guess the driver's gate; it records the risk and tries."""
-    payload = _payload({**ELBOW, "verified": False})
-
-    outcome, api, ros = _run(
-        tool,
-        api=_FakeApi(payload=payload),
-        ros=_FakeRos(
-            {"elbow_left": 0.9},
-            refuse_at=1,
-            refusal=lambda: _refusal(
-                tool,
-                "joint 'elbow_left' is not verified; no command is derived from "
-                "an uncalibrated joint",
-                "motion_refused",
-            ),
-        ),
-        joints=("elbow_left",),
-        mode="full",
-        confirm_motion=True,
-    )
-
-    assert outcome.exit_code == tool.EXIT_FAIL
-    assert [warning["code"] for warning in outcome.report["warnings"]] == [
-        "joint_not_verified"
-    ]
-    assert outcome.report["warnings"][0]["joint"] == "elbow_left"
-    assert "unverified" in outcome.report["warnings"][0]["message"]
-    # One move was attempted, the driver refused it, nothing else was sent.
-    assert len(ros.moves) == 1
-    assert api.verified_keys() == []
-    entry = outcome.report["joints"][0]
-    assert entry["pass"] is False
-    assert entry["errorCode"] == "motion_refused"
-    assert "not verified" in entry["error"]
-    assert entry["verifiedAfter"] is False
-
-
-def test_a_verified_joint_is_not_warned_about(tool):
-    outcome, _, _ = _run(
-        tool,
-        ros=_FakeRos({"elbow_left": 0.9}),
-        joints=("elbow_left",),
-        mode="full",
-        confirm_motion=True,
-    )
-
-    assert outcome.exit_code == tool.EXIT_PASS
-    assert outcome.report["warnings"] == []
-
-
-def test_a_report_only_run_does_not_warn_about_motion(tool):
-    payload = _payload({**ELBOW, "verified": False})
-
-    outcome, _, ros = _run(tool, api=_FakeApi(payload=payload), joints=("elbow_left",))
-
-    # Nothing was going to move, so there is nothing to warn about.
-    assert outcome.exit_code == tool.EXIT_PASS
-    assert outcome.report["warnings"] == []
-    assert ros.moves == []
 
 
 def test_no_joint_states_at_all_is_reported_for_every_joint(tool):
@@ -762,13 +665,12 @@ def test_no_joint_states_at_all_is_reported_for_every_joint(tool):
         "joint_states_missing"
     ]
     assert ros.moves == []
-    assert api.verified_keys() == []
 
 
 # --- full mode ---------------------------------------------------------------
 
 
-def test_full_mode_verifies_only_after_every_check_passed(tool):
+def test_full_mode_checks_step_zero_min_max(tool):
     outcome, api, ros = _run(
         tool,
         ros=_FakeRos({"elbow_left": 0.9}),
@@ -780,28 +682,18 @@ def test_full_mode_verifies_only_after_every_check_passed(tool):
     )
 
     assert outcome.exit_code == tool.EXIT_PASS
-    assert api.verified_keys() == ["elbow_left"]
-    body = api.verify_bodies[0]
-    assert body["checks"] == {
+    entry = outcome.report["joints"][0]
+    assert entry["checks"] == {
         "step": True,
         "zero": True,
         "min": True,
         "max": True,
     }
-    assert body["operator"] == "bench"
-    assert body["note"] == "after the cable swap"
-    entry = outcome.report["joints"][0]
-    # The joint carried a verdict before the run (the driver would not move it
-    # otherwise) and carries one after it: a full run re-records it.
-    assert entry["verifiedBefore"] is True
-    assert entry["verifiedAfter"] is True
-    assert entry["verificationRequested"] is True
-    assert entry["checks"] == body["checks"]
     assert entry["returnedToStart"] is True
     assert outcome.report["pass"] is True
 
 
-def test_a_hand_joint_verifies_with_its_hand_check(tool):
+def test_a_hand_joint_checks_its_hand(tool):
     outcome, api, _ = _run(
         tool,
         ros=_FakeRos({"index_left_stretch": 0.3}),
@@ -811,35 +703,13 @@ def test_a_hand_joint_verifies_with_its_hand_check(tool):
     )
 
     assert outcome.exit_code == tool.EXIT_PASS
-    assert api.verify_bodies[0]["checks"] == {
+    assert outcome.report["joints"][0]["checks"] == {
         "step": True,
         "zero": True,
         "min": True,
         "max": True,
         "hands": True,
     }
-
-
-def test_an_unverified_run_leaves_the_joint_unverified(tool):
-    """The API's own refusal is reported, never turned into a pass."""
-    api = _FakeApi(verify_verified=False)
-
-    outcome, api, _ = _run(
-        tool,
-        api=api,
-        ros=_FakeRos({"elbow_left": 0.9}),
-        joints=("elbow_left",),
-        mode="full",
-        confirm_motion=True,
-    )
-
-    assert outcome.exit_code == tool.EXIT_FAIL
-    assert api.verified_keys() == ["elbow_left"]
-    entry = outcome.report["joints"][0]
-    assert entry["pass"] is False
-    assert entry["verifiedAfter"] is False
-    assert "did not confirm" in entry["verifyError"]
-    assert outcome.report["pass"] is False
 
 
 def test_a_check_that_was_never_observed_is_false(tool):
@@ -949,7 +819,6 @@ def test_a_joint_missing_from_joint_states_blocks_the_run_before_any_move(tool):
     # command: moving the other one first would hide the problem behind a move.
     assert outcome.exit_code == tool.EXIT_BLOCKED
     assert ros.moves == []
-    assert api.verified_keys() == []
     assert outcome.report["blocked"]["code"] == "joint_states_missing"
     assert "index_left_stretch" in outcome.report["blocked"]["message"]
     assert "dof_index_left_stretch" in outcome.report["blocked"]["message"]
@@ -1011,7 +880,6 @@ def test_a_failing_joint_stops_the_joints_after_it(tool):
 
     assert outcome.exit_code == tool.EXIT_FAIL
     assert len(ros.moves) == 1
-    assert api.verified_keys() == []
     elb, finger = outcome.report["joints"]
     assert elb["key"] == "elbow_left"
     assert elb["pass"] is False
@@ -1034,7 +902,6 @@ def test_both_joints_are_accepted_in_one_passing_run(tool):
     )
 
     assert outcome.exit_code == tool.EXIT_PASS
-    assert api.verified_keys() == ["elbow_left", "index_left_stretch"]
     assert [joint["pass"] for joint in outcome.report["joints"]] == [True, True]
     assert outcome.report["blocked"] is None
 
@@ -1079,36 +946,6 @@ def test_the_api_client_asks_the_preflight_and_the_joints(tool, monkeypatch):
     ]
 
 
-def test_the_verify_call_sends_only_the_checks_and_the_record(tool, monkeypatch):
-    captured: dict = {}
-
-    def _urlopen(request, timeout=None):
-        captured["url"] = request.full_url
-        captured["method"] = request.get_method()
-        captured["body"] = json.loads(request.data.decode("utf-8"))
-        captured["headers"] = dict(request.header_items())
-        return _FakeResponse(json.dumps({"key": "elbow_left", "verified": True}))
-
-    monkeypatch.setattr(tool, "urlopen", _urlopen)
-
-    answer = tool.HttpApi("http://api.test").verify(
-        "elbow_left",
-        {"step": True, "zero": True, "min": True, "max": True},
-        operator="bench",
-        note="run 1",
-    )
-
-    assert answer == {"key": "elbow_left", "verified": True}
-    assert captured["url"] == "http://api.test/joints/elbow_left/verify"
-    assert captured["method"] == "POST"
-    assert captured["body"] == {
-        "checks": {"step": True, "zero": True, "min": True, "max": True},
-        "operator": "bench",
-        "note": "run 1",
-    }
-    assert captured["headers"]["Content-type"] == "application/json"
-
-
 def test_an_unreachable_api_is_a_named_refusal(tool, monkeypatch):
     from urllib.error import URLError
 
@@ -1135,7 +972,7 @@ def test_an_http_error_keeps_the_servers_reason(tool, monkeypatch):
     monkeypatch.setattr(tool, "urlopen", _not_found)
 
     with pytest.raises(tool.AcceptanceRefused) as error:
-        tool.HttpApi("http://api.test").verify("elbow_left", {"step": True})
+        tool.HttpApi("http://api.test").joints()
 
     assert error.value.code == "api_error"
     assert "404" in str(error.value)
@@ -1151,32 +988,6 @@ def test_a_preflight_that_is_not_an_object_is_refused(tool, monkeypatch):
         tool.HttpApi("http://api.test").preflight()
 
     assert error.value.code == "preflight_invalid"
-
-
-def test_a_verify_that_cannot_be_sent_leaves_the_verdict_as_it_was(tool):
-    class _VerifyDown(_FakeApi):
-        def verify(self, key, checks, *, operator=None, note=None):
-            raise _refusal(
-                tool, "POST /joints/elbow_left/verify is unreachable", "api_unreachable"
-            )
-
-    outcome, api, ros = _run(
-        tool,
-        api=_VerifyDown(),
-        ros=_FakeRos({"elbow_left": 0.9}),
-        joints=("elbow_left",),
-        mode="full",
-        confirm_motion=True,
-    )
-
-    assert outcome.exit_code == tool.EXIT_FAIL
-    entry = outcome.report["joints"][0]
-    assert entry["pass"] is False
-    # The joint keeps the verdict it had; nothing was recorded and nothing cleared.
-    assert entry["verifiedBefore"] is True
-    assert entry["verifiedAfter"] is True
-    assert "unreachable" in entry["verifyError"]
-    assert outcome.report["pass"] is False
 
 
 def test_a_transient_joint_states_miss_does_not_fail_a_joint_that_moved(tool):
@@ -1206,7 +1017,6 @@ def test_a_transient_joint_states_miss_does_not_fail_a_joint_that_moved(tool):
     )
 
     assert outcome.exit_code == tool.EXIT_PASS
-    assert api.verified_keys() == ["elbow_left"]
     assert all(step["passed"] for step in outcome.report["joints"][0]["steps"])
 
 
@@ -1257,8 +1067,6 @@ def test_the_report_carries_what_an_operator_has_to_write_down(tool):
         "handJoint",
         "limitsRad",
         "requiredChecks",
-        "verifiedBefore",
-        "verifiedAfter",
         "startRad",
         "mode",
         "plannedTargets",
@@ -1270,17 +1078,12 @@ def test_the_report_carries_what_an_operator_has_to_write_down(tool):
         "pass",
         "error",
         "errorCode",
-        "verifyError",
-        "verificationRequested",
     }
     assert entry["limitsRad"] == {
         "min": 0.0,
         "zero": 0.7854,
         "max": 2.35619,
     }
-    # What the run was going to do with the verdict is on the entry itself, so a
-    # reader of one joint does not have to combine mode and motionRequested.
-    assert entry["verificationRequested"] is True
     assert entry["startRad"] == 0.9
     assert [target["name"] for target in entry["plannedTargets"]] == [
         "step_positive",
@@ -1337,7 +1140,7 @@ def test_the_summary_names_the_verdict_and_every_joint(tool):
 def test_the_summary_of_a_joint_that_was_never_measured_says_so(tool):
     outcome, _, _ = _run(
         tool,
-        api=_FakeApi(payload=_payload({**ELBOW, "verified": False})),
+        api=_FakeApi(payload=_payload(ELBOW)),
         joints=("elbow_left",),
         mode="full",
         confirm_motion=True,
@@ -1436,9 +1239,6 @@ def test_the_command_line_reports_a_broken_environment(tool, monkeypatch, capsys
             raise OSError("the socket layer went away")
 
         def joints(self):  # pragma: no cover - never reached
-            raise AssertionError("unreachable")
-
-        def verify(self, *args, **kwargs):  # pragma: no cover - never reached
             raise AssertionError("unreachable")
 
     monkeypatch.setattr(tool, "HttpApi", lambda base_url: _BrokenApi())

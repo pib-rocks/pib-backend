@@ -11,8 +11,7 @@ turns motor centidegrees into hardware ticks and back (``feetech_actuator``,
 centidegrees, so it never applies that sign again; it only checks that the
 binding stored for this variant agrees with the sign the actuator is using.
 
-An unverified joint has no trustworthy zero, so it refuses to command and never
-produces a value. Nothing here silently falls back to a one-to-one mapping: a
+Nothing here silently falls back to a one-to-one mapping: a
 missing table, a missing row or a broken calibration is a named error.
 """
 
@@ -84,10 +83,6 @@ class JointTableError(ValueError):
     """The joint tables cannot be read, or do not describe this robot."""
 
 
-class UnverifiedJointError(JointTableError):
-    """Refusing to command a joint no calibration has verified."""
-
-
 class OperationalLimitError(JointTableError):
     """A joint position outside the range this release allows the joint."""
 
@@ -150,8 +145,6 @@ class JointCalibration:
     offset_rad: float
     curve: tuple[tuple[float, float], ...] | None
     active_cable_length_mm: float | None
-    verified: bool
-    verified_at: Any = None
     updated_at: Any = None
 
 
@@ -264,16 +257,11 @@ class JointTable:
     def joint_to_motor_centideg(self, name: str, joint_rad: float) -> int:
         """The motor command, in centidegrees, for a joint position in radians.
 
-        Refuses an unverified joint and a position outside the operational
-        limits. The result is clamped to the motor's soft limits; the motor's
-        hard rotation range stays the final clamp in ``Motor.set_position``.
+        Refuses a position outside the operational limits. The result is clamped
+        to the motor's soft limits; the motor's hard rotation range stays the
+        final clamp in ``Motor.set_position``.
         """
         joint = self.joint(name)
-        if not joint.calibration.verified:
-            raise UnverifiedJointError(
-                f"joint {joint.key!r} is not verified; no command is derived from "
-                "an uncalibrated joint"
-            )
 
         value = float(joint_rad)
         if not math.isfinite(value):
@@ -303,9 +291,8 @@ class JointTable:
     def motor_to_joint_rad(self, name: str, motor_centideg: int | float) -> float:
         """The joint position in radians for a measured motor centidegree.
 
-        The inverse of the same transform, for display. No verified gate: a
-        measurement is shown, not commanded. The actuator's polarity is not
-        applied here either - it already converted the hardware ticks.
+        The inverse of the same transform, for display. The actuator's polarity
+        is not applied here either - it already converted the hardware ticks.
 
         A measurement outside a calibrated curve is a named error and no value:
         the curve is the only thing that relates the two, so inventing one there
@@ -550,8 +537,6 @@ def _joint_from_rows(
         active_cable_length_mm=_optional_float(
             calibration_row["active_cable_length_mm"]
         ),
-        verified=bool(calibration_row["verified"]),
-        verified_at=calibration_row["verified_at"],
         updated_at=calibration_row["updated_at"],
     )
     _validate(definition, binding, calibration, variant)

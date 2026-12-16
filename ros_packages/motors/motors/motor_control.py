@@ -49,7 +49,6 @@ from pib_motors.joint_table import (
     JointTable,
     JointTableError,
     OperationalLimitError,
-    UnverifiedJointError,
     load_joint_table,
 )
 from motors.motor_settings_merge import (
@@ -167,8 +166,6 @@ def _rad_to_centideg_for_joint(
 
 #: Error code for a command that arrived while no joint table could be read.
 NO_JOINT_TABLE_ERROR_CODE = "no_joint_table"
-#: Error code for a joint whose calibration nobody has verified.
-UNVERIFIED_JOINT_ERROR_CODE = "unverified"
 #: Error code for a name the joint table does not know.
 UNKNOWN_JOINT_ERROR_CODE = "unknown_joint"
 
@@ -202,8 +199,6 @@ class JointTarget:
 def classify_joint_error(error: BaseException) -> tuple[str, str]:
     """The ``(error_code, detail)`` a joint-table refusal is reported with."""
     detail = str(error)
-    if isinstance(error, UnverifiedJointError):
-        return UNVERIFIED_JOINT_ERROR_CODE, detail
     if isinstance(error, OperationalLimitError):
         return "out_of_range", detail
     lowered = detail.lower()
@@ -221,13 +216,10 @@ def classify_joint_error(error: BaseException) -> tuple[str, str]:
 def refinement_of_validation_code(error_code: str, detail: str) -> str:
     """Name a refusal that ``validate_radians_trajectory`` only saw through its text.
 
-    It classifies a bare ``ValueError`` into a transport-level code, so an unverified
-    joint would read as an out-of-range value. The table's own words are more precise,
-    and they travel with the detail either way.
+    It classifies a bare ``ValueError`` into a transport-level code. The table's own
+    words are more precise, and they travel with the detail either way.
     """
     lowered = (detail or "").lower()
-    if "not verified" in lowered:
-        return UNVERIFIED_JOINT_ERROR_CODE
     if "no joint table" in lowered:
         return NO_JOINT_TABLE_ERROR_CODE
     if "unknown joint" in lowered:
@@ -364,7 +356,7 @@ def validation_outcomes_per_requested_name(
 
     The validator works on the stable keys; a ``dof_*`` or group name has to be
     reported back as the caller wrote it. Its generic code is refined from the
-    detail, so an unverified joint reads as ``unverified`` instead of ``out_of_range``.
+    detail.
     """
     results: list[MotorOutcome] = []
     reported: list[str] = []
@@ -396,9 +388,8 @@ def validation_outcomes_per_requested_name(
 def joint_radians_to_centideg_converter(joint_table: JointTable):
     """The per-joint converter ``validate_radians_trajectory`` expects.
 
-    It is the table's one transform, so validation already refuses an unverified
-    joint, an operational-limit violation and a value outside a calibrated curve -
-    before any motor is written.
+    It is the table's one transform, so validation already refuses an operational-limit
+    violation and a value outside a calibrated curve - before any motor is written.
     """
 
     def convert(
@@ -764,7 +755,7 @@ class MotorControl(Node):
 
         Every name is resolved through the joint table, so a joint angle only reaches a
         motor through the one calibrated transform. The full command is validated -
-        including the verified gate and the operational limits - before any motor write.
+        including the operational limits - before any motor write.
         """
         raw = request.joint_trajectory
         joint_names = list(raw.joint_names)

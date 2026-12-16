@@ -38,7 +38,7 @@ _CENTIDEGREES_PER_DEGREE = 100.0
 #: motor angle, so a positive zero moves the motor's centre up the joint's range: a
 #: shoulder servo that centres on the hanging arm covers 0..180 degrees, an elbow that
 #: centres on the bent forearm 0..135. Nominal only - a per-robot calibration replaces
-#: the measurement and sets ``verified``; the seed leaves it false.
+#: the measurement when re-calibrated.
 NOMINAL_ZERO_RAD = {
     "shoulder_": math.pi / 2,
     "elbow_": math.pi / 4,
@@ -411,8 +411,6 @@ def _ensure_calibrations(session, joint_keys: Iterable[str]) -> dict[str, int]:
                 offset_rad=0.0,
                 curve=None,
                 active_cable_length_mm=None,
-                verified=False,
-                verified_at=None,
                 updated_at=_utcnow(),
             )
         )

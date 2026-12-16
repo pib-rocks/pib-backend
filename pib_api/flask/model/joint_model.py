@@ -70,8 +70,6 @@ class JointCalibration(db.Model):
     offset_rad = db.Column(db.Float, nullable=False, default=0.0)
     curve = db.Column(db.JSON, nullable=True)
     active_cable_length_mm = db.Column(db.Float, nullable=True)
-    verified = db.Column(db.Boolean, nullable=False, default=False)
-    verified_at = db.Column(db.DateTime, nullable=True)
     updated_at = db.Column(db.DateTime, nullable=False)
 
     @validates("direction")
