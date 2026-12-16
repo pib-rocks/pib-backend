@@ -610,6 +610,100 @@ function install_system_packages() {
     print SUCCESS "Installing system packages completed"
 }
 
+# ---- Chromium (PR-2447) -----------------------------------------------------------------------
+# setup/display_web_runner.sh starts `chromium` (PIB_DISPLAY_WEB_CHROMIUM) in kiosk mode, and the
+# Desktop shortcuts open Cerebra in the default browser. Without the package /usr/bin/x-www-browser
+# is browser-choice (priority 10), so the robot shows a browser chooser instead of Cerebra.
+# install_chromium installs the package on Raspberry Pi OS; ensure_chromium_default_browser then
+# points both browser mechanisms - the Debian alternative and the xdg-mime handler - at it.
+# PIB_X_WWW_BROWSER_DESKTOP lets the unit tests point the desktop-file check at a scratch file.
+function ensure_chromium_default_browser() {
+  local chromium_bin current_default candidate desktop_file=""
+
+  chromium_bin="$(command -v chromium 2>/dev/null || true)"
+  if [ -z "$chromium_bin" ]; then
+    print WARN "chromium is not on PATH; x-www-browser and the xdg-mime default were not changed"
+    return 1
+  fi
+
+  # x-www-browser is what the shipped desktop file and ~/Desktop/Cerebra.html end up calling.
+  if command_exists update-alternatives &&
+    update-alternatives --list x-www-browser 2>/dev/null | grep -qxF "$chromium_bin"; then
+    if ! update-alternatives --query x-www-browser 2>/dev/null |
+      grep -qxF "Value: ${chromium_bin}"; then
+      if sudo update-alternatives --set x-www-browser "$chromium_bin"; then
+        print INFO "Pointed x-www-browser at ${chromium_bin}"
+      else
+        print WARN "could not point x-www-browser at ${chromium_bin}"
+      fi
+    fi
+  fi
+
+  if ! command_exists xdg-mime; then
+    return 0
+  fi
+
+  for candidate in "${PIB_X_WWW_BROWSER_DESKTOP:-}" \
+    /usr/share/applications/x-www-browser.desktop \
+    "${HOME:+${HOME}/.local/share/applications/x-www-browser.desktop}"; do
+    if [ -n "$candidate" ] && [ -f "$candidate" ]; then
+      desktop_file="$candidate"
+      break
+    fi
+  done
+  if [ -z "$desktop_file" ]; then
+    print INFO "x-www-browser.desktop is not installed; the xdg-mime default was not changed"
+    return 0
+  fi
+
+  # Never overwrite a browser the operator chose: only an empty answer (fresh image) or the
+  # chooser itself is replaced.
+  current_default="$(xdg-mime query default text/html 2>/dev/null || true)"
+  case "$current_default" in
+    "" | browser-choice*)
+      if xdg-mime default x-www-browser.desktop \
+        text/html x-scheme-handler/http x-scheme-handler/https; then
+        print INFO "Made x-www-browser.desktop the default handler for text/html and http(s)"
+      else
+        print WARN "could not make x-www-browser.desktop the default browser"
+      fi
+      ;;
+    *)
+      print INFO "The default browser is already ${current_default}"
+      ;;
+  esac
+  return 0
+}
+
+# Runs on every setup run. Ubuntu Noble is the digital-twin host, and its `chromium` package is a
+# Snap transitional wrapper, so APT is only used on Raspberry Pi OS.
+function install_chromium() {
+  if command_exists chromium; then
+    print INFO "Chromium already installed at $(command -v chromium); skipping APT"
+    ensure_chromium_default_browser || true
+    return 0
+  fi
+
+  if ! is_supported_raspbian; then
+    print INFO "Skipping APT Chromium installation on ${DISTRIBUTION} ${DIST_VERSION}; it is only available on Raspberry Pi OS"
+    return 0
+  fi
+
+  print INFO "Installing Chromium"
+  if ! sudo apt-get update -qq || ! sudo apt-get install -y chromium; then
+    print ERROR "Failed to install Chromium via APT"
+    return 1
+  fi
+
+  if ! command_exists chromium; then
+    print ERROR "Chromium is still missing after apt-get install chromium"
+    return 1
+  fi
+
+  ensure_chromium_default_browser || true
+  print SUCCESS "Installed Chromium and made it the default browser"
+}
+
 # True when the C library can already switch to en_US.UTF-8 on this machine.
 function locale_is_generated() {
   locale -a 2>/dev/null | grep -qixE 'en_US\.(UTF-8|utf8)'
@@ -2245,6 +2339,8 @@ fi
 # Steps whose failure leaves nothing to build on end the setup through abort_setup; the rest
 # are reported in the summary and the setup goes on.
 run_step "Install system packages" install_system_packages || abort_setup "failed to install system packages"
+# Before the Desktop shortcuts and containers: the kiosk browser and Cerebra.html need it.
+run_step "Install Chromium" install_chromium || print ERROR "failed to install Chromium"
 run_step "Clone repositories" clone_repositories || abort_setup "failed to clone repositories"
 # After checkout, before containers: fetch the OAK release asset when the cache
 # does not match models/manifest.yaml, then copy blobs into the bind-mounted store.
