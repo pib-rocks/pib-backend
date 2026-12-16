@@ -39,12 +39,34 @@ VERIFY_ATTEMPTS="${PIB_UPDATE_VERIFY_ATTEMPTS:-30}"
 VERIFY_INTERVAL_SECONDS="${PIB_UPDATE_VERIFY_INTERVAL_SECONDS:-5}"
 MAX_ATTEMPTS="${PIB_UPDATE_MAX_ATTEMPTS:-3}"
 RETRY_DELAY_SECONDS="${PIB_UPDATE_RETRY_DELAY_SECONDS:-300}"
+# PR-2448: a registry pull is retried per service, with a bounded number of attempts and a
+# linear backoff. The Pi's Wi-Fi drops long connections, and `docker compose pull` of ten
+# services in parallel made every one of them fail together.
+PULL_MAX_ATTEMPTS="${PIB_PULL_MAX_ATTEMPTS:-3}"
+PULL_RETRY_DELAY_SECONDS="${PIB_PULL_RETRY_DELAY_SECONDS:-10}"
+# Git over a flaky link: retried, but never for `ls-remote --exit-code`'s "ref absent" (2).
+GIT_RETRIES="${PIB_GIT_RETRIES:-4}"
+GIT_RETRY_DELAY="${PIB_GIT_RETRY_DELAY:-3}"
 case "$MAX_ATTEMPTS" in
     '' | *[!0-9]*) MAX_ATTEMPTS=3 ;;
 esac
 [ "$MAX_ATTEMPTS" -ge 1 ] || MAX_ATTEMPTS=3
 case "$RETRY_DELAY_SECONDS" in
     '' | *[!0-9]*) RETRY_DELAY_SECONDS=300 ;;
+esac
+case "$PULL_MAX_ATTEMPTS" in
+    '' | *[!0-9]*) PULL_MAX_ATTEMPTS=3 ;;
+esac
+[ "$PULL_MAX_ATTEMPTS" -ge 1 ] || PULL_MAX_ATTEMPTS=1
+case "$PULL_RETRY_DELAY_SECONDS" in
+    '' | *[!0-9]*) PULL_RETRY_DELAY_SECONDS=10 ;;
+esac
+case "$GIT_RETRIES" in
+    '' | *[!0-9]*) GIT_RETRIES=4 ;;
+esac
+[ "$GIT_RETRIES" -ge 1 ] || GIT_RETRIES=1
+case "$GIT_RETRY_DELAY" in
+    '' | *[!0-9]*) GIT_RETRY_DELAY=3 ;;
 esac
 HEALTHCHECK="$BACKEND_DIR/setup/update_healthcheck.py"
 PIB_SDK_VERIFY="$BACKEND_DIR/setup/pib_sdk_verify.py"
@@ -78,6 +100,11 @@ VOICE_HEALTH_BEFORE=""
 VOICE_KEY_READY_BEFORE="0"
 REGRESSIONS=""
 UNHEALTHY_SERVICES=""
+# PR-2448: why the last registry pull failed (manifest_missing / transient_network /
+# unknown, empty when the pull was not attempted). build_*_stack decides from it whether
+# the local source build is worth starting.
+BACKEND_PULL_FAILURE_REASON=""
+CEREBRA_PULL_FAILURE_REASON=""
 ATTEMPT=1
 PREDECESSOR_INTERRUPTED="false"
 PREDECESSOR_STATE="unknown"
@@ -108,13 +135,123 @@ print() {
     log "${level}: ${text}"
 }
 
+# ---- retry helpers (PR-2448) ---------------------------------------------------------------
+# The robot's link is Wi-Fi: a long download or a `docker compose pull` of ten services in
+# parallel is interrupted by a single roaming event. Each retry helper is bounded and
+# configurable, so the unit tests run them with sleeps set to 0.
+
+# git_with_retry ARGS...: run git, retrying transport/DNS/TLS failures. Exit 2 is git
+# `ls-remote --exit-code` answering "the remote is fine, that ref does not exist", so it is
+# returned at once instead of being retried four times.
+git_with_retry() {
+    local attempt=1 status=0
+    while :; do
+        status=0
+        git "$@" || status=$?
+        if [ "$status" -eq 0 ]; then
+            return 0
+        fi
+        if [ "$status" -eq 2 ]; then
+            return 2
+        fi
+        if [ "$attempt" -ge "$GIT_RETRIES" ]; then
+            return "$status"
+        fi
+        log "git $* failed (exit ${status}); retrying in ${GIT_RETRY_DELAY}s (attempt ${attempt}/${GIT_RETRIES})"
+        sleep "$GIT_RETRY_DELAY"
+        attempt=$((attempt + 1))
+    done
+}
+
+# classify_pull_log FILE: manifest_missing, transient_network or unknown.
+classify_pull_log() {
+    local file="$1"
+    local reason
+    reason="$(python3 "$BACKEND_IMAGES_HELPER" classify-pull <"$file" 2>/dev/null || true)"
+    case "$reason" in
+        manifest_missing | transient_network | unknown) printf '%s\n' "$reason" ;;
+        *) printf '%s\n' unknown ;;
+    esac
+}
+
+# pull_service_with_retry LOGFILE LABEL COMMAND...: run one compose pull, appending its
+# output to LOGFILE. A missing manifest/image is returned at once (the build fallback has
+# to start now); a transient network failure is retried up to PULL_MAX_ATTEMPTS times.
+# Sets PULL_FAILURE_REASON and returns the command's last exit status.
+pull_service_with_retry() {
+    local log_file="$1"
+    local label="$2"
+    shift 2
+    local attempt=1 status=0 reason attempt_log
+
+    attempt_log="$(mktemp)" || return 1
+    while :; do
+        : >"$attempt_log"
+        status=0
+        "$@" >"$attempt_log" 2>&1 || status=$?
+        cat "$attempt_log" >>"$log_file"
+        if [ "$status" -eq 0 ]; then
+            rm -f "$attempt_log"
+            PULL_FAILURE_REASON=""
+            return 0
+        fi
+        reason="$(classify_pull_log "$attempt_log")"
+        PULL_FAILURE_REASON="$reason"
+        if [ "$reason" = "manifest_missing" ]; then
+            rm -f "$attempt_log"
+            log "WARNING: ${label} pull failed (exit ${status}): manifest or image is missing; not retrying"
+            return "$status"
+        fi
+        if [ "$reason" != "transient_network" ] || [ "$attempt" -ge "$PULL_MAX_ATTEMPTS" ]; then
+            rm -f "$attempt_log"
+            log "WARNING: ${label} pull failed after ${attempt} attempt(s) (${reason}, exit ${status})"
+            return "$status"
+        fi
+        log "WARNING: ${label} pull failed (${reason}, exit ${status}); retrying in $((attempt * PULL_RETRY_DELAY_SECONDS))s (attempt ${attempt}/${PULL_MAX_ATTEMPTS})"
+        sleep "$((attempt * PULL_RETRY_DELAY_SECONDS))"
+        attempt=$((attempt + 1))
+    done
+}
+
+# pull_compose_project LOGFILE COMPOSE...: pull the project's services one after another.
+# A single `docker compose pull` starts every service at once; on a Pi that starves the
+# link and turns one dropped connection into a failed update. Falls back to one `pull`
+# when the project reports no services (a stub or a compose file without services).
+# Sets PULL_FAILURE_REASON and returns the failing pull's exit status.
+pull_compose_project() {
+    local log_file="$1"
+    shift
+    local -a compose=("$@")
+    local -a services=()
+    local service status=0
+
+    : >"$log_file"
+    PULL_FAILURE_REASON=""
+    mapfile -t services < <("${compose[@]}" config --services 2>/dev/null | sed '/^[[:space:]]*$/d')
+    if [ "${#services[@]}" -eq 0 ]; then
+        status=0
+        pull_service_with_retry "$log_file" "compose" "${compose[@]}" pull || status=$?
+        [ "$status" -eq 0 ] || log "Compose project pull failed (exit ${status}): $(tr '\n' ' ' <"$log_file" | sed 's/  */ /g')"
+        return "$status"
+    fi
+    for service in "${services[@]}"; do
+        status=0
+        pull_service_with_retry "$log_file" "$service" "${compose[@]}" pull "$service" || status=$?
+        if [ "$status" -ne 0 ]; then
+            log "Service ${service} could not be pulled (exit ${status}): $(tr '\n' ' ' <"$log_file" | sed 's/  */ /g')"
+            return "$status"
+        fi
+    done
+    return 0
+}
+
 read_remote_revision() {
     local name="$1"
     local directory="$2"
     local output
     REMOTE_TARGET="unknown"
     REMOTE_ERROR=""
-    if ! output="$(git -C "$directory" ls-remote origin "$BRANCH" 2>&1)"; then
+    if ! output="$(git_with_retry -C "$directory" ls-remote origin "$BRANCH" 2>&1)"; then
         REMOTE_ERROR="$output"
     else
         REMOTE_TARGET="$(printf '%s\n' "$output" | awk 'NR == 1 {print $1}')"
@@ -813,9 +950,12 @@ refresh_backend_base_images() {
 
 # Tries ghcr.io service images (compose pull) before the local build path.
 # Returns 0 when pull + recreate succeeded; 1 to fall back to compose build.
+# Sets BACKEND_PULL_FAILURE_REASON so build_backend_stack can refuse a build that would
+# only fail again (a transient network failure).
 recreate_backend_from_registry() {
     local enabled pull_log pull_status strategy compose
     enabled="$(python3 "$BACKEND_IMAGES_HELPER" registry-enabled 2>/dev/null || printf false)"
+    BACKEND_PULL_FAILURE_REASON=""
     if [ "$enabled" != "true" ]; then
         strategy="build"
         log "$(python3 "$BACKEND_IMAGES_HELPER" log-summary "$strategy")"
@@ -834,7 +974,7 @@ recreate_backend_from_registry() {
     readarray -t extra_profiles < <(backend_extra_profile_flags)
     compose=(docker compose -f "$BACKEND_DIR/docker-compose.yaml" --profile all "${extra_profiles[@]}")
     pull_log="$(mktemp "$UPDATE_DIR/service-pull.XXXXXX")"
-    if "${compose[@]}" pull >"$pull_log" 2>&1; then
+    if pull_compose_project "$pull_log" "${compose[@]}"; then
         cat "$pull_log"
         rm -f "$pull_log"
         if "${compose[@]}" up -d --no-build --force-recreate; then
@@ -845,8 +985,9 @@ recreate_backend_from_registry() {
         log "WARNING: registry images pulled but recreate with --no-build failed"
     else
         pull_status=$?
-        log "WARNING: registry pull failed (exit ${pull_status}): $(tr '\n' ' ' <"$pull_log" | sed 's/  */ /g')"
+        BACKEND_PULL_FAILURE_REASON="${PULL_FAILURE_REASON:-unknown}"
         cat "$pull_log"
+        log "WARNING: registry pull failed (exit ${pull_status}, reason ${BACKEND_PULL_FAILURE_REASON})"
     fi
     rm -f "$pull_log"
     strategy="build_after_pull_failed"
@@ -869,6 +1010,14 @@ build_backend_stack() {
     if [ -z "$skip_base_refresh" ]; then
         if recreate_backend_from_registry; then
             return 0
+        fi
+        # PR-2448: a transient network failure would fail the build the same way, only after
+        # 20+ minutes of compiling ten images. Report it instead of burning the update slot.
+        if [ "$BACKEND_PULL_FAILURE_REASON" = "transient_network" ] \
+            && [ "${PIB_BUILD_ON_NETWORK_PULL_FAILURE:-0}" != "1" ]; then
+            log "Backend registry pull failed due to transient network error (${BACKEND_PULL_FAILURE_REASON}); skipping local source build fallback"
+            log "Retry the update when the network is back, or set PIB_BUILD_ON_NETWORK_PULL_FAILURE=1 to build from source anyway"
+            return 1
         fi
         refresh_backend_base_images || return 1
     elif [ -n "${APP_VERSION:-}" ]; then
@@ -905,6 +1054,7 @@ build_backend_stack() {
 recreate_cerebra_from_registry() {
     local enabled pull_log pull_status compose
     enabled="$(python3 "$BACKEND_IMAGES_HELPER" registry-enabled 2>/dev/null || printf false)"
+    CEREBRA_PULL_FAILURE_REASON=""
     if [ "$enabled" != "true" ]; then
         log "$(python3 "$BACKEND_IMAGES_HELPER" log-summary build cerebra)"
         return 1
@@ -917,7 +1067,7 @@ recreate_cerebra_from_registry() {
     log "Attempting registry pull for cerebra service (PIB_IMAGE_TAG=${PIB_IMAGE_TAG} APP_VERSION=${APP_VERSION:-unset})"
     compose=(docker compose -f "$CEREBRA_DIR/docker-compose.yaml")
     pull_log="$(mktemp "$UPDATE_DIR/cerebra-pull.XXXXXX")"
-    if "${compose[@]}" pull >"$pull_log" 2>&1; then
+    if pull_compose_project "$pull_log" "${compose[@]}"; then
         cat "$pull_log"
         rm -f "$pull_log"
         if "${compose[@]}" up -d --no-build --force-recreate; then
@@ -927,8 +1077,9 @@ recreate_cerebra_from_registry() {
         log "WARNING: registry images pulled but cerebra recreate with --no-build failed"
     else
         pull_status=$?
-        log "WARNING: cerebra registry pull failed (exit ${pull_status}): $(tr '\n' ' ' <"$pull_log" | sed 's/  */ /g')"
+        CEREBRA_PULL_FAILURE_REASON="${PULL_FAILURE_REASON:-unknown}"
         cat "$pull_log"
+        log "WARNING: cerebra registry pull failed (exit ${pull_status}, reason ${CEREBRA_PULL_FAILURE_REASON})"
     fi
     rm -f "$pull_log"
     log "$(python3 "$BACKEND_IMAGES_HELPER" log-summary build_after_pull_failed cerebra)"
@@ -943,6 +1094,12 @@ build_cerebra_stack() {
     if [ -z "$skip_registry" ]; then
         if recreate_cerebra_from_registry; then
             return 0
+        fi
+        if [ "$CEREBRA_PULL_FAILURE_REASON" = "transient_network" ] \
+            && [ "${PIB_BUILD_ON_NETWORK_PULL_FAILURE:-0}" != "1" ]; then
+            log "Cerebra registry pull failed due to transient network error (${CEREBRA_PULL_FAILURE_REASON}); skipping local source build fallback"
+            log "Retry the update when the network is back, or set PIB_BUILD_ON_NETWORK_PULL_FAILURE=1 to build from source anyway"
+            return 1
         fi
     elif [ -n "${APP_VERSION:-}" ]; then
         export PIB_IMAGE_TAG="$APP_VERSION"
@@ -967,7 +1124,7 @@ fetch_repository() {
     # on HEAD^2 and HEAD; a stale tag on an unrelated commit cannot change that
     # result, while a pruned tag the resolution needs would refuse a valid
     # release. --tags cannot drop a tag the version resolution needs.
-    git -C "$directory" fetch --prune --tags --force origin "$branch"
+    git_with_retry -C "$directory" fetch --prune --tags --force origin "$branch"
     if [ "$FORCE" = "true" ]; then
         git -C "$directory" reset --hard
         git -C "$directory" clean -fd
@@ -982,11 +1139,11 @@ checkout_recorded_target() {
     local branch="$2"
     local pin="$3"
     local head=""
-    git -C "$directory" fetch --prune --tags --force origin "$branch" || return 1
+    git_with_retry -C "$directory" fetch --prune --tags --force origin "$branch" || return 1
     if [ -n "${RELEASE_TAG:-}" ]; then
-        git -C "$directory" fetch origin "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}" || return 1
+        git_with_retry -C "$directory" fetch origin "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}" || return 1
     fi
-    git -C "$directory" fetch origin "$pin" || return 1
+    git_with_retry -C "$directory" fetch origin "$pin" || return 1
     if [ "$FORCE" = "true" ]; then
         git -C "$directory" reset --hard || return 1
         git -C "$directory" clean -fd || return 1

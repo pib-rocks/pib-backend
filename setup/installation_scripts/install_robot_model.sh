@@ -151,10 +151,33 @@ pin_sha256_for_variant() {
 }
 
 download() {
+    local status=0
     if have curl; then
-        curl -fsSL --retry 2 --connect-timeout 20 "$1" -o "$2"
+        # PR-2448: the release asset is ~100 MB over the robot's Wi-Fi. Retry every error
+        # class curl knows, and once more with -4 when the connection itself failed (7) -
+        # on a host with a broken IPv6 route curl picks AAAA and never connects.
+        curl -fsSL \
+            --retry "${PIB_CURL_RETRIES:-5}" \
+            --retry-delay "${PIB_CURL_RETRY_DELAY:-3}" \
+            --retry-all-errors \
+            --connect-timeout 20 \
+            --max-time 300 \
+            "$1" -o "$2" || status=$?
+        if [ "$status" -eq 7 ]; then
+            log "curl could not connect; retrying once with -4 (IPv6 route)"
+            status=0
+            curl -fsSL -4 \
+                --retry "${PIB_CURL_RETRIES:-5}" \
+                --retry-delay "${PIB_CURL_RETRY_DELAY:-3}" \
+                --retry-all-errors \
+                --connect-timeout 20 \
+                --max-time 300 \
+                "$1" -o "$2" || status=$?
+        fi
+        [ "$status" -eq 0 ]
+        return $?
     elif have wget; then
-        wget -q --tries=3 --timeout=20 "$1" -O "$2"
+        wget -q --tries=5 --timeout=20 --retry-connrefused "$1" -O "$2"
     else
         log "neither curl nor wget available"
         return 1

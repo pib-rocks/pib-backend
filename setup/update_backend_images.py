@@ -56,6 +56,49 @@ DEFAULT_IMAGE_PREFIX: Final[str] = "ghcr.io/pib-rocks/pib-backend"
 DEFAULT_CEREBRA_IMAGE: Final[str] = "ghcr.io/pib-rocks/cerebra"
 DEFAULT_IMAGE_TAG: Final[str] = "develop"
 
+# Pull failures that will not change by retrying: the tag was never published (or the
+# credentials are wrong), so the local build fallback has to run instead.
+MANIFEST_MISSING_MARKERS: Final[tuple[str, ...]] = (
+    "manifest unknown",
+    "name unknown",
+    "pull access denied",
+    "requested access to the resource is denied",
+    "no such image",
+    "not found",
+    "status 404",
+)
+
+# Failures a second attempt can survive: DNS hiccups, TLS stalls, resets and registry 5xx.
+# Checked first, because docker reports a stalled connection as "not found" in some paths.
+TRANSIENT_NETWORK_MARKERS: Final[tuple[str, ...]] = (
+    "i/o timeout",
+    "timeout awaiting response headers",
+    "tls handshake timeout",
+    "client.timeout exceeded",
+    "context deadline exceeded",
+    "network is unreachable",
+    "temporary failure in name resolution",
+    "no such host",
+    "connection reset by peer",
+    "connection refused",
+    "unexpected eof",
+    "read: eof",
+    ": eof",
+    "broken pipe",
+    "502 bad gateway",
+    "503 service unavailable",
+    "504 gateway timeout",
+    "server gave http response",
+    "too many requests",
+    "toomanyrequests",
+    "status 429",
+    "429 too many requests",
+)
+
+PULL_FAILURE_MANIFEST_MISSING: Final[str] = "manifest_missing"
+PULL_FAILURE_TRANSIENT_NETWORK: Final[str] = "transient_network"
+PULL_FAILURE_UNKNOWN: Final[str] = "unknown"
+
 LOG_PULL_SUCCESS: Final[str] = (
     "Backend service images: pulled from registry (recreate with --no-build)"
 )
@@ -133,10 +176,41 @@ def image_reference(service: str, prefix: str, tag: str) -> str:
     return f"{prefix}-{service}:{tag}"
 
 
+def classify_pull_failure(output: str) -> str:
+    """``manifest_missing``, ``transient_network`` or ``unknown`` for a pull's output.
+
+    A transient-network wording wins: docker prints "not found" for a stalled TLS
+    handshake in some paths, and retrying is the right answer there. Everything that
+    matches neither list is ``unknown``, and the caller keeps its previous fallback so
+    an unforeseen pull error cannot silently skip the build.
+    """
+    text = (output or "").lower()
+    if any(marker in text for marker in TRANSIENT_NETWORK_MARKERS):
+        return PULL_FAILURE_TRANSIENT_NETWORK
+    if any(marker in text for marker in MANIFEST_MISSING_MARKERS):
+        return PULL_FAILURE_MANIFEST_MISSING
+    return PULL_FAILURE_UNKNOWN
+
+
+def should_fallback_to_build(reason: str, allow_network_fallback: bool = False) -> bool:
+    """Whether the local source build should run after a failed registry pull.
+
+    A missing manifest/image is exactly what the build path is for. A network failure
+    would only fail again after a 20+ minute build, so it aborts unless the operator
+    explicitly asked for the build (PIB_BUILD_ON_NETWORK_PULL_FAILURE=1).
+    """
+    if reason == PULL_FAILURE_TRANSIENT_NETWORK:
+        return allow_network_fallback
+    if reason == PULL_FAILURE_MANIFEST_MISSING:
+        return True
+    return True
+
+
 def _usage() -> None:
     sys.stderr.write(
         "usage: update_backend_images.py registry-enabled | resolve-tag APP_VERSION\n"
         "       update_backend_images.py log-summary STRATEGY [backend|cerebra]\n"
+        "       update_backend_images.py classify-pull [TEXT]\n"
     )
 
 
@@ -159,6 +233,11 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         component = args[2] if len(args) > 2 else "backend"
         print(log_summary_for_strategy(args[1], component))
+        return 0
+    if command == "classify-pull":
+        # No argument: the caller pipes the pull log in (the shell does exactly that).
+        text = " ".join(args[1:]) if len(args) > 1 else sys.stdin.read()
+        print(classify_pull_failure(text))
         return 0
     _usage()
     return 2
