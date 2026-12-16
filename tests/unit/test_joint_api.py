@@ -58,7 +58,6 @@ JOINT_FIELDS = {
     "zeroRad",
     "mechanicalMinRad",
     "mechanicalMaxRad",
-    "verified",
     "source",
     "variant",
 }
@@ -118,7 +117,6 @@ def test_every_joint_carries_exactly_the_joint_fields(advanced):
 
     for joint in joints.values():
         assert set(joint) == JOINT_FIELDS, joint
-        assert isinstance(joint["verified"], bool)
         assert joint["variant"] == "pib5advanced"
 
 
@@ -152,27 +150,6 @@ def test_the_nominal_zero_offsets_put_the_servo_centre_mid_travel(advanced):
         assert joints[key]["zeroRad"] == pytest.approx(math.pi / 3)
     for key in ("tilt_forward_motor", "wrist_left"):
         assert joints[key]["zeroRad"] == 0.0
-
-
-def test_an_unverified_joint_is_still_served_with_its_range(advanced):
-    """A nominal calibration is reported as unverified, not withheld."""
-    with advanced.test_client() as client:
-        joints = _joints_by_key(client)
-
-    assert joints["tilt_forward_motor"]["verified"] is False
-    # The range is answered all the same, so a caller can show the joint.
-    assert joints["tilt_forward_motor"]["minRad"] == pytest.approx(math.radians(-20))
-    assert joints["tilt_forward_motor"]["maxRad"] == pytest.approx(math.radians(45))
-
-
-def test_a_verified_calibration_reaches_the_joint(advanced):
-    with advanced.app_context():
-        calibration = db.session.get(JointCalibration, "wrist_left")
-        calibration.verified = True
-        db.session.commit()
-
-    with advanced.test_client() as client:
-        assert _joints_by_key(client)["wrist_left"]["verified"] is True
 
 
 def test_the_joint_api_is_also_served_under_api_v1(advanced):
@@ -658,267 +635,6 @@ def test_the_joint_pose_route_leaves_the_motor_route_alone(app):
     assert positions["turn_head_motor"] == 1000
 
 
-# --- POST /joints/<key>/verify -------------------------------------------
-
-#: The twelve joints that move a finger or a thumb, so a hand check is due for each.
-HAND_JOINT_KEYS = {
-    "index_left_stretch",
-    "index_right_stretch",
-    "middle_left_stretch",
-    "middle_right_stretch",
-    "pinky_left_stretch",
-    "pinky_right_stretch",
-    "ring_left_stretch",
-    "ring_right_stretch",
-    "thumb_left_opposition",
-    "thumb_left_stretch",
-    "thumb_right_opposition",
-    "thumb_right_stretch",
-}
-
-ALL_CHECKS = {"step": True, "zero": True, "min": True, "max": True, "hands": True}
-
-
-def _calibration(app, key: str) -> JointCalibration:
-    with app.app_context():
-        calibration = db.session.get(JointCalibration, key)
-        db.session.expunge(calibration)
-        return calibration
-
-
-def _verify(client, key: str, body: dict | None = None):
-    return client.post(f"/joints/{key}/verify", json=body or {"checks": ALL_CHECKS})
-
-
-def test_the_twelve_hand_joints_are_the_finger_and_thumb_keys():
-    """The set the gate asks for a hand check on, held to the release's own keys."""
-    assert {
-        key for key in ACCEPTED_DEGREES if key.endswith(("_stretch", "_opposition"))
-    } == HAND_JOINT_KEYS
-    for key in ACCEPTED_DEGREES:
-        assert joint_api_service.is_hand_joint(key) is (key in HAND_JOINT_KEYS)
-
-
-def test_verify_records_the_verdict_and_its_shape(advanced):
-    with advanced.test_client() as client:
-        response = _verify(
-            client,
-            "wrist_left",
-            {
-                "checks": ALL_CHECKS,
-                "operator": "Ada",
-                "note": "measured on the bench",
-            },
-        )
-
-    assert response.status_code == 200, response.get_data(as_text=True)
-    body = response.get_json()
-    assert set(body) == {"key", "verified", "verifiedAt"}
-    assert body["key"] == "wrist_left"
-    assert body["verified"] is True
-    assert body["verifiedAt"].endswith("+00:00")
-
-    calibration = _calibration(advanced, "wrist_left")
-    assert calibration.verified is True
-    assert calibration.verified_at is not None
-    assert calibration.verified_at == calibration.updated_at
-    # The verdict is what was written; the measurement is left alone.
-    assert calibration.offset_rad == 0.0
-    assert calibration.direction == 1
-    assert calibration.curve is None
-
-
-def test_verify_keeps_the_measurement_it_confirms(advanced):
-    """A verification marks the row verified; it does not re-measure the joint."""
-    with advanced.app_context():
-        calibration = db.session.get(JointCalibration, "elbow_left")
-        calibration.offset_rad = 0.0123
-        calibration.direction = -1
-        calibration.active_cable_length_mm = 141.0
-        db.session.commit()
-
-    with advanced.test_client() as client:
-        assert _verify(client, "elbow_left").status_code == 200
-
-    kept = _calibration(advanced, "elbow_left")
-    assert kept.offset_rad == 0.0123
-    assert kept.direction == -1
-    assert kept.active_cable_length_mm == 141.0
-    assert kept.verified is True
-
-
-def test_a_verified_joint_is_served_as_verified(advanced):
-    with advanced.test_client() as client:
-        assert _verify(client, "tilt_forward_motor").status_code == 200
-        joints = _joints_by_key(client)
-
-    assert joints["tilt_forward_motor"]["verified"] is True
-
-
-@pytest.mark.parametrize("check", ["step", "zero", "min", "max"])
-def test_verify_refuses_a_false_core_check(advanced, check):
-    checks = dict(ALL_CHECKS, **{check: False})
-    with advanced.test_client() as client:
-        response = _verify(client, "elbow_right", {"checks": checks})
-
-    assert response.status_code == 422
-    assert check in response.get_json()["error"]
-    assert _calibration(advanced, "elbow_right").verified is False
-
-
-@pytest.mark.parametrize("check", ["step", "zero", "min", "max"])
-def test_verify_refuses_a_missing_core_check(advanced, check):
-    checks = {name: True for name in ALL_CHECKS if name != check}
-    with advanced.test_client() as client:
-        response = _verify(client, "shoulder_vertical_left", {"checks": checks})
-
-    assert response.status_code == 422
-    assert check in response.get_json()["error"]
-    assert _calibration(advanced, "shoulder_vertical_left").verified is False
-
-
-def test_verify_refuses_a_false_hand_check_on_a_hand_joint(advanced):
-    checks = dict(ALL_CHECKS, hands=False)
-    with advanced.test_client() as client:
-        response = _verify(client, "index_left_stretch", {"checks": checks})
-
-    assert response.status_code == 422
-    assert "hands" in response.get_json()["error"]
-    assert _calibration(advanced, "index_left_stretch").verified is False
-
-
-def test_verify_refuses_a_missing_hand_check_on_a_hand_joint(advanced):
-    checks = {name: True for name in ALL_CHECKS if name != "hands"}
-    with advanced.test_client() as client:
-        response = _verify(client, "thumb_right_opposition", {"checks": checks})
-
-    assert response.status_code == 422
-    assert "hands" in response.get_json()["error"]
-    assert _calibration(advanced, "thumb_right_opposition").verified is False
-
-
-def test_a_non_hand_joint_needs_no_hand_check(advanced):
-    checks = {name: True for name in ALL_CHECKS if name != "hands"}
-    with advanced.test_client() as client:
-        response = _verify(client, "turn_head_motor", {"checks": checks})
-
-    assert response.status_code == 200, response.get_data(as_text=True)
-    assert _calibration(advanced, "turn_head_motor").verified is True
-
-
-def test_a_reported_false_check_is_refused_even_when_optional(advanced):
-    """A joint's verification is the operator's verdict; a failed check is not a pass."""
-    checks = {name: True for name in ALL_CHECKS if name != "hands"} | {"hands": False}
-    with advanced.test_client() as client:
-        response = _verify(client, "tilt_forward_motor", {"checks": checks})
-
-    assert response.status_code == 422
-    assert "hands" in response.get_json()["error"]
-    assert _calibration(advanced, "tilt_forward_motor").verified is False
-
-
-def test_verify_refuses_a_body_without_a_checks_object(advanced):
-    for body in ({}, {"checks": None}, {"checks": True}, {"checks": []}, {"note": "x"}):
-        with advanced.test_client() as client:
-            response = client.post("/joints/elbow_left/verify", json=body)
-
-        assert response.status_code == 422, body
-        assert "checks" in response.get_json()["error"]
-    assert _calibration(advanced, "elbow_left").verified is False
-
-
-def test_verify_refuses_a_body_that_is_not_an_object(advanced):
-    with advanced.test_client() as client:
-        response = client.post(
-            "/joints/elbow_left/verify", json=[{"checks": ALL_CHECKS}]
-        )
-
-    assert response.status_code == 400
-    assert "error" in response.get_json()
-    assert _calibration(advanced, "elbow_left").verified is False
-
-
-def test_a_refused_verification_leaves_an_earlier_verdict_alone(advanced):
-    """A joint already measured stays verified when a later attempt is refused."""
-    with advanced.test_client() as client:
-        assert _verify(client, "wrist_left").status_code == 200
-        first = _calibration(advanced, "wrist_left").verified_at
-        refused = _verify(client, "wrist_left", {"checks": dict(ALL_CHECKS, min=False)})
-
-    assert refused.status_code == 422
-    kept = _calibration(advanced, "wrist_left")
-    assert kept.verified is True
-    assert kept.verified_at == first
-
-
-def test_verify_an_unknown_joint_is_not_found(advanced):
-    with advanced.test_client() as client:
-        response = _verify(client, "elbow_extra")
-
-    assert response.status_code == 404
-    assert "elbow_extra" in response.get_json()["error"]
-
-
-def test_the_verify_route_is_also_served_under_api_v1(advanced):
-    with advanced.test_client() as client:
-        response = client.post(
-            "/api/v1/joints/wrist_right/verify", json={"checks": ALL_CHECKS}
-        )
-
-    assert response.status_code == 200, response.get_data(as_text=True)
-    assert _calibration(advanced, "wrist_right").verified is True
-
-
-# --- DELETE /joints/<key>/verify -----------------------------------------
-
-
-def test_revoke_withdraws_the_verdict_and_keeps_the_measurement(advanced):
-    with advanced.test_client() as client:
-        assert _verify(client, "wrist_right").status_code == 200
-        response = client.delete("/joints/wrist_right/verify")
-
-    assert response.status_code == 200, response.get_data(as_text=True)
-    assert response.get_json() == {"key": "wrist_right", "verified": False}
-
-    calibration = _calibration(advanced, "wrist_right")
-    assert calibration.verified is False
-    assert calibration.verified_at is None
-    assert calibration.offset_rad == 0.0
-
-
-def test_a_revoked_joint_is_served_as_unverified(advanced):
-    with advanced.test_client() as client:
-        assert _verify(client, "elbow_left").status_code == 200
-        assert client.delete("/joints/elbow_left/verify").status_code == 200
-        joints = _joints_by_key(client)
-
-    assert joints["elbow_left"]["verified"] is False
-
-
-def test_revoke_an_unknown_joint_is_not_found(advanced):
-    with advanced.test_client() as client:
-        response = client.delete("/joints/elbow_extra/verify")
-
-    assert response.status_code == 404
-    assert "elbow_extra" in response.get_json()["error"]
-
-
-def test_a_reseed_keeps_the_verification(advanced):
-    """A reinstall restores the release rows and leaves what was measured, verdict too."""
-    from service.joint_service import seed_joint_data
-
-    with advanced.test_client() as client:
-        assert _verify(client, "wrist_left").status_code == 200
-
-    with advanced.app_context():
-        seed_joint_data(db.session)
-        db.session.commit()
-
-    calibration = _calibration(advanced, "wrist_left")
-    assert calibration.verified is True
-    assert calibration.verified_at is not None
-
-
 # --- POST /joints/validate -----------------------------------------------
 
 
@@ -926,19 +642,16 @@ def _validated(client, values: dict):
     return client.post("/joints/validate", json={"values": values})
 
 
-def test_validate_accepts_a_verified_joint_inside_its_range(advanced):
+def test_validate_accepts_a_joint_inside_its_range(advanced):
     with advanced.test_client() as client:
-        assert _verify(client, "wrist_left").status_code == 200
         response = _validated(client, {"wrist_left": 0.0})
 
     assert response.status_code == 200, response.get_data(as_text=True)
     assert response.get_json() == {"ok": True}
 
 
-def test_validate_accepts_many_verified_joints(advanced):
+def test_validate_accepts_many_joints(advanced):
     with advanced.test_client() as client:
-        for key in ("wrist_left", "elbow_left", "index_right_stretch"):
-            assert _verify(client, key).status_code == 200
         response = _validated(
             client,
             {
@@ -952,17 +665,8 @@ def test_validate_accepts_many_verified_joints(advanced):
     assert response.get_json() == {"ok": True}
 
 
-def test_validate_refuses_an_unverified_joint(advanced):
-    with advanced.test_client() as client:
-        response = _validated(client, {"turn_head_motor": 0.0})
-
-    assert response.status_code == 409
-    assert response.get_json() == {"error": "unverified", "joint": "turn_head_motor"}
-
-
 def test_validate_refuses_out_of_range_with_the_limits(advanced):
     with advanced.test_client() as client:
-        assert _verify(client, "wrist_left").status_code == 200
         # pib5advanced accepts +-30 degrees of wrist travel; this is 60.
         response = _validated(client, {"wrist_left": math.radians(60.0)})
 
@@ -977,7 +681,6 @@ def test_validate_refuses_out_of_range_with_the_limits(advanced):
 @pytest.mark.parametrize("value", [math.radians(-30.0002), math.radians(30.0002)])
 def test_validate_refuses_either_side_of_the_range(advanced, value):
     with advanced.test_client() as client:
-        assert _verify(client, "wrist_right").status_code == 200
         response = _validated(client, {"wrist_right": value})
 
     assert response.status_code == 422
@@ -986,14 +689,14 @@ def test_validate_refuses_either_side_of_the_range(advanced, value):
 
 def test_validate_reports_the_first_failing_joint_in_request_order(advanced):
     with advanced.test_client() as client:
-        assert _verify(client, "wrist_left").status_code == 200
         response = _validated(
             client,
-            {"wrist_left": 0.0, "elbow_left": 0.0, "wrist_right": 0.0},
+            {"wrist_left": 0.0, "elbow_left": 10.0, "wrist_right": 10.0},
         )
 
-    assert response.status_code == 409
-    assert response.get_json() == {"error": "unverified", "joint": "elbow_left"}
+    assert response.status_code == 422
+    assert response.get_json()["error"] == "out_of_range"
+    assert response.get_json()["joint"] == "elbow_left"
 
 
 def test_validate_refuses_an_unknown_joint(advanced):
@@ -1007,7 +710,6 @@ def test_validate_refuses_an_unknown_joint(advanced):
 @pytest.mark.parametrize("value", ["0.0", None, True, [0.0], {"rad": 0.0}])
 def test_validate_refuses_a_non_numeric_value(advanced, value):
     with advanced.test_client() as client:
-        assert _verify(client, "wrist_left").status_code == 200
         response = _validated(client, {"wrist_left": value})
 
     assert response.status_code == 400
@@ -1035,12 +737,10 @@ def test_validate_refuses_a_malformed_body(advanced, body):
 
 
 def test_validate_changes_no_row(advanced):
-    """The gate answers a question; it does not verify, revoke or move anything."""
+    """The gate answers a question; it does not move or modify anything."""
     with advanced.app_context():
         before = {
             calibration.joint_key: (
-                calibration.verified,
-                calibration.verified_at,
                 calibration.updated_at,
                 calibration.offset_rad,
             )
@@ -1048,13 +748,11 @@ def test_validate_changes_no_row(advanced):
         }
 
     with advanced.test_client() as client:
-        assert _validated(client, {"turn_head_motor": 0.0}).status_code == 409
+        assert _validated(client, {"turn_head_motor": 0.0}).status_code == 200
 
     with advanced.app_context():
         after = {
             calibration.joint_key: (
-                calibration.verified,
-                calibration.verified_at,
                 calibration.updated_at,
                 calibration.offset_rad,
             )
@@ -1066,7 +764,6 @@ def test_validate_changes_no_row(advanced):
 
 def test_the_validate_route_is_also_served_under_api_v1(advanced):
     with advanced.test_client() as client:
-        assert _verify(client, "wrist_left").status_code == 200
         response = client.post(
             "/api/v1/joints/validate", json={"values": {"wrist_left": 0.0}}
         )

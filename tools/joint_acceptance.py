@@ -2,10 +2,7 @@
 """Per-joint hardware acceptance for the 26 driven joints (PR-2409, stage S8).
 
 One joint at a time, on a powered robot, this runner measures where the joint is,
-moves it to the positions a verification has to report (step, zero, min, max) and
-watches it arrive. Only a run that passed every check may record the verdict: the
-``POST /joints/<key>/verify`` call is made from here and nowhere else in the tool,
-and only in ``--mode full``.
+moves it to the acceptance positions (step, zero, min, max) and watches it arrive.
 
 The default is report-only. Without ``--confirm-motion`` nothing is commanded: the
 runner reads ``GET /bricklet/preflight``, reads ``GET /joints``, subscribes to
@@ -21,10 +18,9 @@ checks gate a motion run, and none of them may be skipped:
    ``/get_all_joint_positions`` answers motor centidegrees and is used only as an
    optional cross-check that the bus reports a value at all.
 
-``--mode step`` never verifies a joint, not even a green one: a step only shows the
-joint moves and settles, which is not the zero, min and max a verification claims.
-``--mode full`` may verify, and only after every required check of that joint
-passed. A failed run leaves the calibration exactly as it was.
+``--mode step`` checks that the joint moves and settles by a small step.
+``--mode full`` checks step, zero, min, max (and hand checks on finger/thumb joints)
+and fails unless every required check passes.
 
 Every run writes a JSON report: variant, joint, mode, start, targets, measured
 values, checks, pass/fail, the preflight answer and a timestamp.
@@ -52,7 +48,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 #: pib-api base URL: the compose service name, then the client's own default.
@@ -61,7 +56,6 @@ API_BASE_URL_ENV = "FLASK_API_BASE_URL"
 
 PREFLIGHT_PATH = "/bricklet/preflight"
 JOINTS_PATH = "/joints"
-VERIFY_PATH = "/joints/{key}/verify"
 
 HTTP_TIMEOUT_SECONDS = 30.0
 
@@ -131,7 +125,6 @@ class JointRange:
     min_rad: float
     max_rad: float
     zero_rad: float
-    verified: bool
 
     @property
     def is_hand(self) -> bool:
@@ -140,7 +133,7 @@ class JointRange:
 
     @property
     def required_checks(self) -> tuple[str, ...]:
-        """The checks a verification of this joint has to report, and pass."""
+        """The checks a full acceptance run of this joint has to report, and pass."""
         if self.is_hand:
             return REQUIRED_CHECKS + ("hands",)
         return REQUIRED_CHECKS
@@ -215,7 +208,6 @@ def parse_joint_payload(payload: Any) -> tuple[str, list[JointRange]]:
             min_rad=_number(entry, "minRad"),
             max_rad=_number(entry, "maxRad"),
             zero_rad=_number(entry, "zeroRad"),
-            verified=entry.get("verified") is True,
         )
         if joint.min_rad > joint.max_rad:
             raise AcceptanceRefused(
@@ -570,28 +562,6 @@ class HttpApi:
 
     def joints(self) -> Any:
         return self._read(Request(self._url(JOINTS_PATH), method="GET"))
-
-    def verify(
-        self,
-        key: str,
-        checks: Mapping[str, bool],
-        *,
-        operator: str | None = None,
-        note: str | None = None,
-    ) -> dict[str, Any]:
-        payload: dict[str, Any] = {"checks": dict(checks)}
-        if operator:
-            payload["operator"] = operator
-        if note:
-            payload["note"] = note
-        request = Request(
-            self._url(VERIFY_PATH.format(key=quote(key, safe=""))),
-            data=json.dumps(payload).encode("utf-8"),
-            method="POST",
-            headers={"Content-Type": "application/json"},
-        )
-        answer = self._read(request)
-        return dict(answer) if isinstance(answer, Mapping) else {"answer": answer}
 
 
 # --- the ROS side ------------------------------------------------------------
@@ -949,35 +919,6 @@ def _check_options(options: Options) -> None:
         )
 
 
-def _warn_unverified_for_motion(
-    selected: Sequence[JointRange], options: Options, report: dict[str, Any]
-) -> None:
-    """Record, before anything moves, that the driver may refuse this joint.
-
-    The driver derives no motor command from an unverified calibration, so the
-    first move of a fresh joint comes back as ``unverified``. That answer belongs
-    to the driver, not to a guess made here from the same database: the runner
-    records the warning, attempts the first move, and reports the refusal if the
-    driver gives one. Nothing else is commanded after it.
-    """
-    if not options.motion_requested:
-        return
-    for joint in selected:
-        if joint.verified:
-            continue
-        report["warnings"].append(
-            {
-                "code": "joint_not_verified",
-                "joint": joint.key,
-                "message": (
-                    f"joint {joint.key!r} has no verification yet; the driver "
-                    "refuses to command an unverified joint, so this run will stop "
-                    "at its first move unless the calibration is confirmed first"
-                ),
-            }
-        )
-
-
 def _skipped_entry(
     joint: JointRange,
     options: Options,
@@ -1023,7 +964,6 @@ def _run_acceptance(
     variant, joints = parse_joint_payload(api.joints())
     report["variant"] = variant
     selected = select_joints(joints, options.joints)
-    _warn_unverified_for_motion(selected, options, report)
 
     aborted: AcceptanceRefused | None = None
     ros = ros_factory()
@@ -1093,11 +1033,7 @@ def _run_acceptance(
         report["blocked"] = {"code": aborted.code, "message": str(aborted)}
 
     passed = all(entry["pass"] for entry in report["joints"])
-    if options.mode == MODE_FULL and options.motion_requested:
-        passed = passed and all(
-            entry.get("verifiedAfter") is True for entry in report["joints"]
-        )
-    report["pass"] = bool(passed)
+    report["pass"] = passed
     report["exitCode"] = EXIT_PASS if passed else EXIT_FAIL
     return RunOutcome(report=report, exit_code=report["exitCode"])
 
@@ -1115,7 +1051,7 @@ def _accept_joint(
     clock: Callable[[], float],
     sleep: Callable[[float], None],
 ) -> dict[str, Any]:
-    """Plan one joint, (maybe) move it, and (in full mode only) verify it.
+    """Plan one joint and (when motion is requested) measure it through its steps.
 
     Never raises for this joint's own trouble: a refusal becomes a failed entry that
     carries what was known at the time, because the report is the only record of what
@@ -1215,16 +1151,13 @@ def _accept_joint(
 
     if options.mode == MODE_FULL:
         entry["checks"] = checks_from_observations(joint, observations)
-    if entry["pass"] and options.mode == MODE_FULL:
-        if all(entry["checks"].values()):
-            entry["pass"], entry["verifiedAfter"], entry["verifyError"] = _verify(
-                api, joint, entry["checks"], options=options, now=now
-            )
-        else:
-            entry["pass"] = False
-            entry["error"] = (
-                "not every required check passed, so the joint stays unverified"
-            )
+    if (
+        entry["pass"]
+        and options.mode == MODE_FULL
+        and not all(entry["checks"].values())
+    ):
+        entry["pass"] = False
+        entry["error"] = "not every required check passed"
     return entry
 
 
@@ -1240,9 +1173,6 @@ def _joint_entry(joint: JointRange, options: Options) -> dict[str, Any]:
             "max": _round(joint.max_rad),
         },
         "requiredChecks": list(joint.required_checks),
-        "verificationRequested": options.mode == MODE_FULL and options.motion_requested,
-        "verifiedBefore": joint.verified,
-        "verifiedAfter": joint.verified,
         "startRad": None,
         "mode": options.mode,
         "plannedTargets": [],
@@ -1254,43 +1184,11 @@ def _joint_entry(joint: JointRange, options: Options) -> dict[str, Any]:
         "pass": True,
         "error": None,
         "errorCode": None,
-        "verifyError": None,
     }
 
 
 def _failed(code: str, message: str) -> dict[str, Any]:
     return {"pass": False, "error": message, "errorCode": code}
-
-
-def _verify(
-    api: Any,
-    joint: JointRange,
-    checks: Mapping[str, bool],
-    *,
-    options: Options,
-    now: Callable[[], str],
-) -> tuple[bool, bool, str | None]:
-    """Record the verdict, and report a refusal instead of claiming one.
-
-    Returns ``(passed, verified_after, error)``. ``verified_after`` is what the API
-    answered, never what the runner hoped: a refusal leaves it at the value the
-    joint had before, and an explicit ``"verified": false`` is reported as such.
-    """
-    note = options.note or f"{REPORT_TOOL_NAME} {options.mode} run at {now()}"
-    try:
-        answer = api.verify(joint.key, checks, operator=options.operator, note=note)
-    except AcceptanceRefused as error:
-        return False, joint.verified, str(error)
-    verified = answer.get("verified")
-    if verified is True:
-        return True, True, None
-    if verified is False:
-        return (
-            False,
-            False,
-            f"the API did not confirm the verdict, it answered {verified!r}",
-        )
-    return False, joint.verified, f"the API did not answer with a verdict: {answer}"
 
 
 # --- the summary -------------------------------------------------------------
@@ -1347,8 +1245,6 @@ def format_summary(report: Mapping[str, Any]) -> list[str]:
                     for name, value in entry["checks"].items()
                 )
             )
-        if entry.get("verifyError"):
-            lines.append(f"    verify failed: {entry['verifyError']}")
         if entry.get("error"):
             lines.append(f"    {entry['error']}")
     blocked = report.get("blocked")
@@ -1389,8 +1285,9 @@ def write_report(report: Mapping[str, Any], path: str | Path) -> Path:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Per-joint hardware acceptance: measure, step, and (only in full mode) "
-            "verify one or more joints. Report-only unless --confirm-motion is given."
+            "Per-joint hardware acceptance: measure, step, and (in full mode) check "
+            "zero, min, and max on one or more joints. Report-only unless "
+            "--confirm-motion is given."
         )
     )
     parser.add_argument(
@@ -1410,7 +1307,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--mode",
         choices=MODES,
         default=MODE_STEP,
-        help="step: move and settle only; full: step, zero, min, max and verify",
+        help="step: move and settle only; full: step, zero, min, max",
     )
     parser.add_argument(
         "--confirm-motion",

@@ -24,24 +24,14 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from typing import Any, Mapping
 
-from app.app import db
 from model.joint_model import JointCalibration, JointDefinition, VariantBinding
 from model.pose_model import Pose
 from service import joint_service, pose_service, system_property_service
 
 #: Centidegrees per radian, the same conversion the motors node uses.
 CENTIDEGREES_PER_RADIAN = 18000.0 / math.pi
-
-#: The checks a verification has to report true before a joint may be commanded.
-REQUIRED_VERIFICATION_CHECKS = ("step", "zero", "min", "max")
-
-#: A finger and thumb joint is the moving part of a hand, so its verification also has
-#: to confirm the hand itself. The joint keys, not the motor names, decide: nothing
-#: else in the release ends this way.
-HAND_JOINT_SUFFIXES = ("_stretch", "_opposition")
 
 
 class JointApiError(Exception):
@@ -72,38 +62,15 @@ class JointNotFoundError(JointApiError):
     status_code = 404
 
 
-class JointVerificationError(JointApiError):
-    """A verification does not report the checks a joint has to pass first."""
-
-    status_code = 422
-
-
 class JointGateError(JointApiError):
     """The command gate refuses a value, and the response carries the joint details.
 
-    ``GET /joints`` stays answerable for an unverified or unreachable joint; it is the
-    *command* gate that refuses. So the refusal is not a generic message: it names the
-    joint, and for a range the limits it broke, which is what lets a caller tell an
-    uncalibrated joint from a bad target.
+    ``GET /joints`` stays answerable for every joint; it is the *command* gate
+    that refuses out-of-range values and names the joint and limits it broke.
     """
 
     def as_payload(self) -> dict[str, Any]:
         return {"error": str(self)}
-
-
-class JointNotVerifiedError(JointGateError):
-    """A value for a joint no calibration has verified; the driver would refuse it."""
-
-    status_code = 409
-
-    def __init__(self, key: str) -> None:
-        self.key = key
-        super().__init__(
-            f"joint {key!r} is not verified; its calibration has not been confirmed"
-        )
-
-    def as_payload(self) -> dict[str, Any]:
-        return {"error": "unverified", "joint": self.key}
 
 
 class JointValueOutOfRangeError(JointGateError):
@@ -150,7 +117,6 @@ class JointRange:
     zero_rad: float
     mechanical_min_rad: float
     mechanical_max_rad: float
-    verified: bool
     source: str
     variant: str
     motor_name: str
@@ -166,7 +132,6 @@ class JointRange:
             "zeroRad": self.zero_rad,
             "mechanicalMinRad": self.mechanical_min_rad,
             "mechanicalMaxRad": self.mechanical_max_rad,
-            "verified": self.verified,
             "source": self.source,
             "variant": self.variant,
         }
@@ -322,7 +287,6 @@ def _joint_range(
         zero_rad=definition.zero_rad,
         mechanical_min_rad=definition.mechanical_min_rad,
         mechanical_max_rad=definition.mechanical_max_rad,
-        verified=bool(calibration.verified),
         source=source,
         variant=variant,
         motor_name=binding.motor_name,
@@ -366,125 +330,7 @@ def joint_payload(variant: str | None = None) -> dict[str, Any]:
     }
 
 
-# --- verification and the command gate ------------------------------------
-
-
-def _utcnow() -> datetime:
-    """Naive UTC, which is what the ``joint_calibration`` DateTimes store."""
-    return datetime.now(timezone.utc).replace(tzinfo=None)
-
-
-def _utc_isoformat(moment: datetime) -> str:
-    """A naive UTC column value as the ISO string the API answers with."""
-    return moment.replace(tzinfo=timezone.utc).isoformat()
-
-
-def is_hand_joint(key: str) -> bool:
-    """Whether the joint moves a finger or a thumb, so its hand has to be checked too.
-
-    Read from the release key rather than the motor name: the hand joints are the four
-    finger stretches plus the thumb opposition and stretch of each side.
-    """
-    return key.endswith(HAND_JOINT_SUFFIXES)
-
-
-def _verification_checks(key: str) -> tuple[str, ...]:
-    """The checks a verification of this joint has to report, and pass."""
-    if is_hand_joint(key):
-        return REQUIRED_VERIFICATION_CHECKS + ("hands",)
-    return REQUIRED_VERIFICATION_CHECKS
-
-
-def _joint_by_key(key: Any, joints: list[JointRange]) -> JointRange:
-    """The named joint, or a 404 that names the key the release does not drive."""
-    if not isinstance(key, str):
-        raise JointRequestError(f"joint key {key!r} is not a joint name")
-    for joint in joints:
-        if joint.key == key:
-            return joint
-    raise JointNotFoundError(
-        f"unknown joint {key!r}; the release drives "
-        + ", ".join(repr(joint.key) for joint in joints)
-        + "."
-    )
-
-
-def _require_checks(key: str, payload: Any) -> None:
-    """Refuse a verification that does not report every check true, naming the check.
-
-    A missing check is refused as loudly as a false one: "I did not measure it" is not
-    "it passed". Nothing is written before this holds, so a refused verification leaves
-    the calibration row as it was.
-    """
-    if not isinstance(payload, Mapping):
-        raise JointRequestError(
-            "the request body must be an object with 'checks', found "
-            f"{type(payload).__name__}"
-        )
-    checks = payload.get("checks")
-    if not isinstance(checks, Mapping):
-        raise JointVerificationError(
-            f"joint {key!r} cannot be verified: no 'checks' object was given, found "
-            f"{type(checks).__name__}"
-        )
-    due = _verification_checks(key)
-    # Every check that is reported has to pass, whether or not this joint was due to
-    # report it: an operator who says the hand failed has not verified the joint.
-    for name in due + tuple(name for name in checks if name not in due):
-        if name not in checks:
-            raise JointVerificationError(
-                f"joint {key!r} cannot be verified: the {name!r} check was not "
-                "reported; all of " + ", ".join(due) + " are due"
-            )
-        value = checks[name]
-        if value is not True:
-            raise JointVerificationError(
-                f"joint {key!r} cannot be verified: the {name!r} check reported "
-                f"{value!r}, not true"
-            )
-
-
-def verify_joint(key: str, payload: Any) -> dict[str, Any]:
-    """``POST /joints/<key>/verify``: record that this robot's joint was measured.
-
-    The measurement itself was made and checked by the operator; what is written here
-    is the verdict, so the driver's gate has a row to read. Only the verdict moves: the
-    offset, curve and limits of the calibration stay exactly as they were measured.
-    ``operator`` and ``note`` are accepted for the caller's record but no column
-    carries them.
-    """
-    joint = _joint_by_key(key, list_joints())
-    _require_checks(joint.key, payload)
-
-    calibration = joint.calibration
-    moment = _utcnow()
-    calibration.verified = True
-    calibration.verified_at = moment
-    calibration.updated_at = moment
-    db.session.commit()
-
-    return {
-        "key": joint.key,
-        "verified": True,
-        "verifiedAt": _utc_isoformat(moment),
-    }
-
-
-def revoke_joint_verification(key: str) -> dict[str, Any]:
-    """``DELETE /joints/<key>/verify``: withdraw the verdict this robot's joint had.
-
-    The measurement is kept; only the confirmation is withdrawn, so the driver refuses
-    to command the joint until it is verified again.
-    """
-    joint = _joint_by_key(key, list_joints())
-
-    calibration = joint.calibration
-    calibration.verified = False
-    calibration.verified_at = None
-    calibration.updated_at = _utcnow()
-    db.session.commit()
-
-    return {"key": joint.key, "verified": False}
+# --- command gate ---------------------------------------------------------
 
 
 def _requested_values(payload: Any) -> list[tuple[str, float]]:
@@ -507,10 +353,9 @@ def validate_joint_values(payload: Any) -> dict[str, Any]:
     """``POST /joints/validate``: the gate a command has to pass before it is published.
 
     Answers the same verdict the driver would reach, in the same order: an unknown key
-    or a value that is not a number is a bad request, an unverified calibration is a
-    conflict (the driver refuses to move a joint nobody measured), and a value the
-    joint cannot reach is unprocessable. The first failing key is the answer, so a
-    caller is told one thing at a time and in its own order.
+    or a value that is not a number is a bad request, and a value the joint cannot
+    reach is unprocessable. The first failing key is the answer, so a caller is told
+    one thing at a time and in its own order.
 
     Nothing here publishes a command or touches the motors: this is the check, not the
     move.
@@ -537,8 +382,6 @@ def validate_joint_values(payload: Any) -> dict[str, Any]:
             raise JointRequestError(
                 f"joint {key!r} got {raw_value!r}; a joint position must be finite"
             )
-        if not joint.verified:
-            raise JointNotVerifiedError(key)
         if value < joint.min_rad or value > joint.max_rad:
             raise JointValueOutOfRangeError(joint, value)
 
@@ -668,12 +511,6 @@ def create_pose_from_joints(name: Any, values: Any) -> dict[str, Any]:
 
     Every key and limit is checked before the first row is written, so a refused
     request leaves the stored poses as they were.
-
-    An unverified calibration is not a refusal here. The driver refuses to *command*
-    an unverified joint, and that gate stays where it is; storing a pose writes no
-    command. Refusing the write instead would mean a freshly installed robot could
-    record nothing until every joint had been measured, while the same robot already
-    carries poses from the seed.
     """
     if not isinstance(name, str) or not name.strip():
         raise JointRequestError("'name' must be a non-empty pose name")
