@@ -31,8 +31,8 @@ pib_sdk = pytest.importorskip(
     "pib_sdk", reason="pib-sdk is not installed in this environment"
 )
 
-#: Floor taken from tests/integration/requirements.txt ("pib-sdk>=0.10").
-REQUIRED_SDK_VERSION = "0.10.1"
+#: Floor taken from tests/integration/requirements.txt ("pib-sdk>=0.11").
+REQUIRED_SDK_VERSION = "0.11.0"
 
 
 def test_installed_pib_sdk_meets_the_declared_version_floor():

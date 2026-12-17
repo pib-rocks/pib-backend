@@ -922,12 +922,14 @@ class HandTrackingMixin:
             "palm_score",
             "landmark_score",
             "z_source",
+            "roi_size",
         ]
         detection.scalar_values = [
             float(hand.handedness),
             float(hand.palm_score),
             float(hand.landmark_score),
             1.0,
+            float(getattr(hand, "roi_size", 0.0)),
         ]
         return detection
 

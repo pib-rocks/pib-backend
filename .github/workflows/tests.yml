@@ -98,7 +98,7 @@ jobs:
           python -m pip install -r tests/requirements-unit.txt
           python -m pip install -r tests/requirements-camera.txt
           python -m pip install "numpy>=1.26,<3" pyyaml
-          python -m pip install -e ./pib_hermes_config -e ./pib_capability -e ./pib_mcp_server -e ./public_api_client
+          python -m pip install -e ./pib_hermes_config -e ./pib_capability -e ./pib_joint_curve -e ./pib_mcp_server -e ./public_api_client
           python -m pip install "pib-sdk==$(cat pib_sdk_version.txt)"
       - name: Run integration tests
         run: |

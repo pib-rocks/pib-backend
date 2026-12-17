@@ -195,6 +195,8 @@ def test_setup_puts_local_bin_on_path_before_the_hermes_installer_runs():
     hermes_step = text.index('run_step "Install Hermes CLI" install_hermes_cli')
     assert path_step < hermes_step
     # The installer itself runs with ~/.local/bin on PATH, so it stops warning about it.
-    assert (
-        'export PATH="$HOME/.local/bin:$PATH"; curl -fsSL https://hermes-agent' in text
-    )
+    assert 'export PATH="$HOME/.local/bin:$PATH"; bash "$1"' in text
+    # PR-2448: the script is fetched to a temp file first; `curl | bash` truncates mid-stream
+    # when the Wi-Fi stalls, and bash then executes a partial installer.
+    assert "curl_with_retry https://hermes-agent.nousresearch.com/install.sh -o" in text
+    assert "| bash -s -- --skip-setup" not in text

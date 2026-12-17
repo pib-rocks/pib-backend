@@ -5,9 +5,9 @@ or after a hardware-variant switch, and before a robot is handed to children.
 It takes **one joint at a time**, measures it, moves it to the positions a
 verification reports and writes down what it saw.
 
-The tool is `tools/joint_acceptance.py`. It is the only automated path that
-records a verification from hardware: it calls `POST /joints/<key>/verify`, and
-only in `--mode full`, and only after every required check of that joint passed.
+The tool is `tools/joint_acceptance.py`. It measures the joint, steps it in
+`--mode step`, or checks `step`, `zero`, `min`, `max` (and `hands` on finger and
+thumb joints) in `--mode full` and writes a JSON report.
 
 Nothing moves without `--confirm-motion`, and nothing moves while the
 `/bricklet/preflight` gate is red.
@@ -25,29 +25,6 @@ Nothing moves without `--confirm-motion`, and nothing moves while the
   The runner asks the same endpoint and refuses to move anything if it is not
   `ok: true`.
 - **The joint's calibration row exists** (the joint is listed by `GET /joints`).
-- **The joint already carries a verdict** (`"verified": true` in `GET /joints`).
-  This is not a formality: the driver derives no motor command from an unverified
-  calibration, so `/apply_joint_trajectory` refuses the very first move of a fresh
-  joint with `unverified`. A robot whose joints have never been confirmed has to
-  be confirmed once, by the person who measured it, through the write path:
-
-  ```bash
-  curl --fail --request POST --header 'Content-Type: application/json' \
-    --data '{"checks": {"step": true, "zero": true, "min": true, "max": true}}' \
-    http://localhost:5000/joints/elbow_left/verify
-  ```
-
-  (add `"hands": true` for a finger or thumb joint; `/api/v1/joints/...` is the
-  same route under its versioned alias). This runner then measures
-  that joint and re-records the verdict from what it actually saw, which is what
-  `--mode full` is for.
-
-  A motion run over an unverified joint is allowed to start, because the driver -
-  not this tool - owns that gate: the runner records a `joint_not_verified`
-  warning in the report, attempts the first move, and reports the driver's
-  `unverified` refusal if it comes. Nothing else is commanded after it, and
-  `--mode step` still never verifies anything, so a step can never be used to
-  unlock a joint.
 
 ## Where it runs
 
@@ -114,20 +91,20 @@ python3 /repo/tools/joint_acceptance.py --joint elbow_left --confirm-motion
 For each joint: read the start, command `+5°`, wait for it to settle inside
 `--tolerance-deg` (default `2°`), then command the start again and measure. A
 joint already at its upper limit steps down instead, and a joint with less travel
-than the tolerance is refused (`no_step_room`) rather than "verified" without
+than the tolerance is refused (`no_step_room`) rather than passing without
 moving.
 
-Step mode **never verifies**. It proves the joint moves, in the right direction,
-and settles, which is not the zero, min and max a verification claims.
+Step mode only proves the joint moves, in the right direction,
+and settles, without sweeping zero, min and max.
 
 ## Full mode
 
 ```bash
 python3 /repo/tools/joint_acceptance.py --joint elbow_left \
-  --mode full --confirm-motion --operator "your name"
+  --mode full --confirm-motion
 ```
 
-Full mode adds the three positions a verification reports:
+Full mode checks the full travel positions:
 
 | check | target | for a hand joint |
 | --- | --- | --- |
@@ -140,10 +117,7 @@ Every target is clamped into `[minRad, maxRad]`; the report says `clamped: true`
 when it had to be. The joint is then commanded back to where the run found it.
 
 A check is true only when its own measurement settled inside the tolerance, so a
-check nobody measured is `false`. Only when `step`, `zero`, `min`, `max` (and
-`hands` for the 12 finger and thumb joints) are all true does the runner call
-`POST /joints/<key>/verify`. Any other outcome leaves the calibration untouched
-and exits non-zero.
+check nobody measured is `false`. Any failed check exits non-zero.
 
 One joint failing stops the run: the following joints are recorded as not
 attempted and nothing else is commanded.
@@ -173,9 +147,6 @@ attempted and nothing else is commanded.
       "handJoint": false,
       "limitsRad": {"min": 0.0, "zero": 0.7854, "max": 2.35619},
       "requiredChecks": ["step", "zero", "min", "max"],
-      "verificationRequested": true,
-      "verifiedBefore": true,
-      "verifiedAfter": true,
       "startRad": 0.9,
       "mode": "full",
       "plannedTargets": [{"name": "step_positive", "targetRad": 0.9873,
@@ -190,8 +161,7 @@ attempted and nothing else is commanded.
       "crossCheck": {"performed": false},
       "pass": true,
       "error": null,
-      "errorCode": null,
-      "verifyError": null
+      "errorCode": null
     }
   ],
   "blocked": null,
@@ -201,10 +171,8 @@ attempted and nothing else is commanded.
 ```
 
 `blocked` carries the refusal that stopped the run (`preflight_not_ok`,
-`unknown_joint`, `joint_not_verified`, `motion_refused`, `joint_states_missing`,
-...) and the report keeps everything learned before it. `verifiedBefore` and
-`verifiedAfter` say what the verdict was, so a report never claims a joint became
-verified when the API did not confirm it (`verifyError` would carry the reason).
+`unknown_joint`, `motion_refused`, `joint_states_missing`,
+...) and the report keeps everything learned before it.
 
 ## Units
 
@@ -219,10 +187,5 @@ for; a difference between them is the calibration, not a failure.
 
 ## After a run
 
-- `GET /joints` shows the joint with `"verified": true` when the full run passed
-  and the API confirmed the verdict. A run that failed leaves the row as it was:
-  this tool never withdraws a verdict, it only records a passing one.
-- `DELETE /joints/<key>/verify` withdraws a verdict without touching the
-  measurement, which is the way back if a joint that passed turns out to be wrong.
 - Keep the JSON reports with the robot's paperwork: they are the record of which
   joint was moved where, and what it measured.

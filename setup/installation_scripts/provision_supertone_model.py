@@ -24,6 +24,7 @@ import hashlib
 import os
 import shutil
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -34,6 +35,11 @@ CONFIG_RELATIVE = Path("voice") / "supertone-model.yaml"
 VENDORED_RELATIVE = Path("voice") / "supertone"
 MARKER_RELATIVE = Path("onnx") / "tts.json"
 DOWNLOAD_TIMEOUT_SECONDS = 120
+# PR-2448: the voice bundles are ~100 MB and land over the robot's Wi-Fi. Like
+# provision_whisper_model.py, a transfer that breaks or truncates is resumed with a Range
+# request instead of failing the setup step on the first dropped connection.
+DOWNLOAD_MAX_ATTEMPTS = 4
+RETRY_DELAY_SECONDS = 1
 CHUNK_SIZE = 1024 * 1024
 USER_AGENT = "pib-setup-supertone-provision/1.0"
 
@@ -126,34 +132,83 @@ def provision_vendored(vendored: Path, destination: Path) -> Optional[str]:
     return "placed"
 
 
+def download_max_attempts() -> int:
+    """``PIB_SUPERTONE_DOWNLOAD_ATTEMPTS`` for the tests, the constant otherwise."""
+    raw = os.environ.get("PIB_SUPERTONE_DOWNLOAD_ATTEMPTS", "").strip()
+    if raw.isdigit() and int(raw) >= 1:
+        return int(raw)
+    return DOWNLOAD_MAX_ATTEMPTS
+
+
 def fetch(url: str, target: Path, expected_sha256: str, expected_size: int) -> None:
+    """Stream ``url`` into ``target`` with Range resume and retry, then verify size and sha256.
+
+    A dropped Wi-Fi connection or a truncated transfer is resumed with ``Range`` from the
+    bytes already on disk; the file is only moved into place once its size and sha256
+    match the pins, so a half transfer never looks installed.
+    """
     temporary = target.parent / f".{target.name}.tmp"
     target.parent.mkdir(parents=True, exist_ok=True)
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    digest = hashlib.sha256()
-    received = 0
-    try:
-        with (
-            urllib.request.urlopen(
-                request, timeout=DOWNLOAD_TIMEOUT_SECONDS
-            ) as response,
-            temporary.open("wb") as handle,
-        ):
-            for chunk in iter(lambda: response.read(CHUNK_SIZE), b""):
-                handle.write(chunk)
-                digest.update(chunk)
-                received += len(chunk)
-    except (urllib.error.URLError, OSError) as error:
-        temporary.unlink(missing_ok=True)
-        raise ProvisionError(f"download of {url} failed: {error}") from error
-    if received != int(expected_size):
-        temporary.unlink(missing_ok=True)
-        raise ProvisionError(
-            f"{target.name}: expected {expected_size} bytes, received {received}"
+    temporary.unlink(missing_ok=True)
+    expected_total = int(expected_size)
+    attempts = download_max_attempts()
+    last_error: Optional[str] = None
+
+    for attempt in range(1, attempts + 1):
+        existing = temporary.stat().st_size if temporary.is_file() else 0
+        if existing > expected_total:
+            temporary.unlink(missing_ok=True)
+            existing = 0
+        headers = {"User-Agent": USER_AGENT}
+        if existing > 0:
+            headers["Range"] = f"bytes={existing}-"
+        request = urllib.request.Request(url, headers=headers)
+        try:
+            with (
+                urllib.request.urlopen(
+                    request, timeout=DOWNLOAD_TIMEOUT_SECONDS
+                ) as response,
+                temporary.open("ab" if existing > 0 else "wb") as handle,
+            ):
+                status = getattr(response, "status", None) or getattr(
+                    response, "code", 200
+                )
+                received = existing
+                if existing > 0 and status != 206:
+                    # The server ignored the Range header and sent the whole body.
+                    handle.truncate(0)
+                    received = 0
+                for chunk in iter(lambda: response.read(CHUNK_SIZE), b""):
+                    handle.write(chunk)
+                    received += len(chunk)
+        except (urllib.error.URLError, OSError) as error:
+            last_error = f"download of {url} failed: {error}"
+            if attempt < attempts:
+                log(
+                    f"{target.name}: attempt {attempt}/{attempts} interrupted ({error}); retrying"
+                )
+                time.sleep(RETRY_DELAY_SECONDS)
+                continue
+            temporary.unlink(missing_ok=True)
+            raise ProvisionError(last_error) from error
+
+        if received == expected_total:
+            break
+        last_error = (
+            f"{target.name}: expected {expected_total} bytes, received {received}"
         )
-    if digest.hexdigest() != expected_sha256:
+        if attempt < attempts:
+            log(
+                f"{target.name}: attempt {attempt}/{attempts} truncated at {received}/{expected_total} bytes; resuming"
+            )
+            time.sleep(RETRY_DELAY_SECONDS)
+            continue
         temporary.unlink(missing_ok=True)
-        raise ProvisionError(f"{target}: sha256 mismatch after download")
+        raise ProvisionError(last_error)
+
+    if sha256_of(temporary) != expected_sha256:
+        temporary.unlink(missing_ok=True)
+        raise ProvisionError(f"{target.name}: sha256 mismatch after download")
     temporary.replace(target)
 
 

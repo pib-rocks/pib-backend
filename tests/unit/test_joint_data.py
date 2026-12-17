@@ -352,15 +352,11 @@ def test_the_seed_writes_a_nominal_calibration_per_joint(app_ctx):
     assert calibration.offset_rad == 0.0
     assert calibration.curve is None
     assert calibration.active_cable_length_mm is None
-    assert calibration.verified is False
-    assert calibration.verified_at is None
     assert calibration.updated_at is not None
 
 
 def test_a_reseed_restores_the_release_but_keeps_the_calibration(app_ctx):
     calibration = db.session.get(JointCalibration, "elbow_left")
-    calibration.verified = True
-    calibration.verified_at = datetime.now(timezone.utc).replace(tzinfo=None)
     calibration.offset_rad = 0.1
     calibration.direction = -1
     calibration.curve = [[0.0, 0.0], [1.0, 1.05]]
@@ -383,7 +379,6 @@ def test_a_reseed_restores_the_release_but_keeps_the_calibration(app_ctx):
     assert stats["calibrations"] == {"created": 0, "preserved": 26}
 
     kept = db.session.get(JointCalibration, "elbow_left")
-    assert kept.verified is True
     assert kept.offset_rad == 0.1
     assert kept.direction == -1
     assert kept.curve == [[0.0, 0.0], [1.0, 1.05]]
@@ -407,7 +402,6 @@ def test_a_measured_calibration_is_preserved_in_full(app_ctx):
     calibration.direction = -1
     calibration.offset_rad = 0.02
     calibration.active_cable_length_mm = 142.5
-    calibration.verified = True
     db.session.commit()
 
     seed_joint_data(db.session)
@@ -417,7 +411,6 @@ def test_a_measured_calibration_is_preserved_in_full(app_ctx):
     assert kept.direction == -1
     assert kept.offset_rad == 0.02
     assert kept.active_cable_length_mm == 142.5
-    assert kept.verified is True
     assert JointCalibration.query.count() == 26
 
 
@@ -432,7 +425,6 @@ def test_a_missing_calibration_row_is_restored(app_ctx):
     restored = db.session.get(JointCalibration, "wrist_left")
     assert restored.direction == 1
     assert restored.offset_rad == 0.0
-    assert restored.verified is False
 
 
 # --- idempotency and the CLI ----------------------------------------------

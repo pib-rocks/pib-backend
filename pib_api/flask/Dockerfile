@@ -10,7 +10,7 @@ ENV PIP_ROOT_USER_ACTION=ignore \
     PIP_NO_CACHE_DIR=1
 
 ARG APP_VERSION
-ARG PIB_SDK_VERSION=0.10.1
+ARG PIB_SDK_VERSION=0.11.0
 # Compose/build-arg supplies the release tag; empty ARG (plain docker build) falls back to dev.
 # PIB_SDK_VERSION mirrors repo-root pib_sdk_version.txt for GET /api/version visibility.
 RUN printf '%s\n' "${APP_VERSION:-dev}" > /etc/pib_version \
@@ -40,7 +40,8 @@ COPY ./pib_blockly/pib_blockly_client /tmp/pib_blockly_client
 # Shared with the voice assistant so both resolve the same Hermes profiles dir.
 COPY ./pib_hermes_config /tmp/pib_hermes_config
 COPY ./pib_capability /tmp/pib_capability
-RUN pip install --no-deps /tmp/pib_blockly_client /tmp/pib_hermes_config /tmp/pib_capability
+COPY ./pib_joint_curve /tmp/pib_joint_curve
+RUN pip install --no-deps /tmp/pib_blockly_client /tmp/pib_hermes_config /tmp/pib_capability /tmp/pib_joint_curve
 
 COPY ./pib_api/flask/ .
 

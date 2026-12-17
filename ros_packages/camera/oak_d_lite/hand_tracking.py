@@ -967,6 +967,7 @@ class FastDetection:
     keypoint_z: Tuple[float, ...]
     handedness: float
     palm_score: float
+    roi_size: float = 0.0
 
 
 def _payload_bytes(payload) -> bytes:
@@ -1162,4 +1163,5 @@ def map_fast_hand(
         keypoint_z=tuple(depth),
         handedness=hand.handedness,
         palm_score=hand.palm_score,
+        roi_size=hand.roi_size,
     )

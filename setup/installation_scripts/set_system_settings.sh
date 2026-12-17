@@ -163,6 +163,128 @@ EOF
     print INFO "Configured OOM protection for PipeWire user audio services"
 }
 
+# ---- host network resilience (PR-2448) ---------------------------------------------------
+#
+# A pib in the field loses its Wi-Fi connection during long downloads, apt and git then
+# stall or fail, and the setup log only shows a timeout. These three drop-ins are written
+# before the first download (setup-pib.sh calls configure_host_network_resilience early as
+# its own step) and again from set_system_settings(), and every one of them is idempotent.
+# PIB_NM_CONF_DIR, PIB_GAI_CONF, PIB_APT_CONF_DIR and PIB_HAS_IPV6_DEFAULT_ROUTE let the
+# unit tests write into a scratch directory instead of /etc.
+
+# write_managed_file TARGET CONTENT: install CONTENT (printf '%s\n') at TARGET only when it
+# differs. Re-running setup must not touch the file, so a drop-in that is already correct
+# keeps its inode and its mtime.
+function write_managed_file() {
+    local target="$1"
+    local content="$2"
+    local existing=""
+
+    require_nonempty target || return 1
+
+    if [ -f "$target" ]; then
+        existing="$(cat "$target")"
+        if [ "$existing" = "$content" ]; then
+            return 0
+        fi
+    fi
+
+    sudo mkdir -p "$(dirname "$target")" || return 1
+    printf '%s\n' "$content" | sudo tee "$target" > /dev/null || return 1
+}
+
+# NetworkManager turns Wi-Fi power save on by default. On a Pi that shows up as latency
+# spikes and as "DISASSOC_LOW_ACK" disconnects while the update pulls images or models.
+# 2 = disabled (NetworkManager's own enum).
+function configure_wifi_power_save() {
+    local nm_conf_dir="${PIB_NM_CONF_DIR:-/etc/NetworkManager/conf.d}"
+    local conf_file="${nm_conf_dir}/99-pib-wifi-powersave.conf"
+
+    require_nonempty nm_conf_dir conf_file || return 1
+
+    write_managed_file "$conf_file" '# Managed by pib setup (PR-2448): prevent Wi-Fi power-save latency spikes and DISASSOC_LOW_ACK.
+[connection]
+wifi.powersave = 2' || return 1
+
+    # Both are best effort: without NetworkManager (or without a wlan0) the drop-in above
+    # still applies at the next boot, and neither failure may fail the step.
+    sudo nmcli general reload > /dev/null 2>&1 || true
+    if command_exists iw; then
+        sudo iw dev wlan0 set power_save off > /dev/null 2>&1 || true
+    fi
+    print INFO "Configured Wi-Fi power save off in ${conf_file}"
+}
+
+# /etc/gai.conf orders the resolver's address families. Debian's stock file only carries the
+# commented example; on a network without working IPv6 every getaddrinfo then tries the
+# AAAA answer first and waits for the timeout. The line is appended once and existing
+# entries are kept as they are.
+function configure_ipv4_precedence() {
+    local gai_conf="${PIB_GAI_CONF:-/etc/gai.conf}"
+    local precedence_line="precedence ::ffff:0:0/96 100"
+
+    require_nonempty gai_conf precedence_line || return 1
+
+    if [ -f "$gai_conf" ] && grep -qE '^[[:space:]]*precedence[[:space:]]+::ffff:0:0/96([[:space:]]|$)' "$gai_conf"; then
+        print INFO "IPv4 precedence already configured in ${gai_conf}"
+        return 0
+    fi
+
+    sudo mkdir -p "$(dirname "$gai_conf")" || return 1
+    # An unterminated last line would swallow the appended entry.
+    if [ -s "$gai_conf" ] && [ -n "$(tail -c 1 "$gai_conf")" ]; then
+        printf '\n' | sudo tee -a "$gai_conf" > /dev/null || return 1
+    fi
+    printf '%s\n' "$precedence_line" | sudo tee -a "$gai_conf" > /dev/null || return 1
+    print INFO "Configured IPv4 precedence in ${gai_conf}"
+}
+
+# apt's default is to give up on the first stalled connection: no retries, and with a
+# broken IPv6 route every mirror is tried over IPv6 first. ForceIPv4 is only written when
+# the host has no default IPv6 route, so an IPv6-only network keeps working. A test sets
+# PIB_HAS_IPV6_DEFAULT_ROUTE to "1" or "0" to pin the answer.
+function configure_apt_network_hardening() {
+    local apt_conf_dir="${PIB_APT_CONF_DIR:-/etc/apt/apt.conf.d}"
+    local conf_file="${apt_conf_dir}/99-pib-network"
+    local has_ipv6="${PIB_HAS_IPV6_DEFAULT_ROUTE:-}"
+    local content
+
+    require_nonempty apt_conf_dir || return 1
+
+    if [ -z "$has_ipv6" ]; then
+        has_ipv6="0"
+        if command_exists ip && ip -6 route show default 2>/dev/null | grep -q .; then
+            has_ipv6="1"
+        fi
+    fi
+
+    content='// Managed by pib setup (PR-2448): tolerate transient DNS/HTTP stalls.
+Acquire::Retries "5";
+Acquire::http::Timeout "30";
+Acquire::https::Timeout "30";'
+    if [ "$has_ipv6" != "1" ]; then
+        content="// Managed by pib setup (PR-2448): tolerate transient DNS/HTTP stalls.
+Acquire::ForceIPv4 \"true\";
+Acquire::Retries \"5\";
+Acquire::http::Timeout \"30\";
+Acquire::https::Timeout \"30\";"
+    fi
+
+    write_managed_file "$conf_file" "$content" || return 1
+    print INFO "Configured APT network hardening in ${conf_file} (IPv6 default route: ${has_ipv6})"
+}
+
+# One step for the three drop-ins, so setup-pib.sh can run it early and
+# set_system_settings() can keep the settings repaired on an installed robot.
+function configure_host_network_resilience() {
+    local status=0
+
+    configure_wifi_power_save || status=1
+    configure_ipv4_precedence || status=1
+    configure_apt_network_hardening || status=1
+    return "$status"
+}
+
 function set_system_settings() {
     local status=0
 
@@ -171,6 +293,7 @@ function set_system_settings() {
     sudo systemctl daemon-reload
     sudo systemctl enable ssh --now
 
+    configure_host_network_resilience || status=1
     configure_pipewire_oom_protection || status=1
 
     if is_supported_raspbian; then

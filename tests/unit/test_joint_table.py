@@ -30,7 +30,6 @@ from pib_motors.joint_table import (  # noqa: E402
     EXPECTED_JOINT_KEYS,
     JointTableError,
     OperationalLimitError,
-    UnverifiedJointError,
     load_joint_table,
 )
 
@@ -71,8 +70,6 @@ CREATE TABLE joint_calibration (
     offset_rad FLOAT NOT NULL DEFAULT 0,
     curve JSON,
     active_cable_length_mm FLOAT,
-    verified BOOLEAN NOT NULL DEFAULT 0,
-    verified_at DATETIME,
     updated_at DATETIME NOT NULL,
     FOREIGN KEY (joint_key) REFERENCES joint_definition (key)
 );
@@ -93,7 +90,7 @@ UPDATED_AT = "2026-01-01 00:00:00.000000"
 class Database:
     """A temporary backend database seeded with the release joint data.
 
-    Every joint is verified and nominal (direction 1, ratio 1, offset 0) so a
+    Every joint is nominal (direction 1, ratio 1, offset 0) so a
     test that cares about the transform does not have to restate the geometry.
     """
 
@@ -140,8 +137,8 @@ class Database:
             )
             self.execute(
                 "INSERT INTO joint_calibration (joint_key, direction, offset_rad,"
-                " curve, active_cable_length_mm, verified, verified_at, updated_at)"
-                " VALUES (?, 1, 0.0, NULL, NULL, 1, NULL, ?)",
+                " curve, active_cable_length_mm, updated_at)"
+                " VALUES (?, 1, 0.0, NULL, NULL, ?)",
                 (entry["key"], UPDATED_AT),
             )
         self.set_property("hardware.variant", VARIANT)
@@ -310,7 +307,6 @@ def test_the_loader_reads_all_26_joints(table):
     assert elbow.urdf_joint == "dof_elbow_left"
     assert elbow.binding.motor_name == "elbow_left"
     assert elbow.binding.controller_number == 0
-    assert elbow.calibration.verified is True
 
 
 def test_a_missing_table_is_named(database):
@@ -558,19 +554,6 @@ def test_a_binding_polarity_that_disagrees_with_the_actuator_is_refused(
 # --- refusals -------------------------------------------------------------
 
 
-def test_an_unverified_joint_raises_a_named_error_and_returns_no_value(database):
-    database.set_calibration("elbow_left", verified=0)
-    table = load_joint_table(database.path)
-
-    with pytest.raises(UnverifiedJointError) as error:
-        table.joint_to_motor_centideg("elbow_left", math.radians(5.0))
-
-    assert "elbow_left" in str(error.value)
-    assert "not verified" in str(error.value)
-    # It is a refusal, not a limit: the same value is fine once verified.
-    assert isinstance(error.value, JointTableError)
-
-
 def test_a_value_outside_the_operational_limits_raises_with_joint_and_limits(table):
     with pytest.raises(OperationalLimitError) as error:
         table.joint_to_motor_centideg("wrist_left", 0.6)
@@ -629,18 +612,6 @@ def test_motor_to_joint_inverts_the_linear_transform(database):
     assert table.motor_to_joint_rad("wrist_left", commanded) == pytest.approx(
         0.1, abs=1e-4
     )
-
-
-def test_motor_to_joint_shows_an_unverified_joint(database):
-    """Display is not gated; only commanding a joint requires a calibration."""
-    database.set_calibration("elbow_left", verified=0)
-    table = load_joint_table(database.path)
-
-    assert table.motor_to_joint_rad("elbow_left", 500) == pytest.approx(
-        math.radians(5.0), abs=1e-6
-    )
-    with pytest.raises(UnverifiedJointError):
-        table.joint_to_motor_centideg("elbow_left", math.radians(5.0))
 
 
 def test_motor_to_joint_ignores_the_actuator_polarity(database):
@@ -741,18 +712,6 @@ def test_reload_sees_a_recalibration_without_a_restart(database):
     table.reload()
 
     assert table.joint_to_motor_centideg("elbow_left", math.radians(5.0)) == 800
-
-
-def test_reload_picks_up_a_verification(database):
-    database.set_calibration("elbow_left", verified=0)
-    table = load_joint_table(database.path)
-    with pytest.raises(UnverifiedJointError):
-        table.joint_to_motor_centideg("elbow_left", math.radians(5.0))
-
-    database.set_calibration("elbow_left", verified=1)
-    table.reload()
-
-    assert table.joint_to_motor_centideg("elbow_left", math.radians(5.0)) == 500
 
 
 def _assert_unchanged(table, joints, names, variant) -> None:

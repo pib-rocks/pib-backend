@@ -2,7 +2,7 @@
 
 The node no longer relates a joint angle to a motor one-to-one. Every command is
 resolved through the joint table, converted by its one transform, and refused with a
-name when the table is missing, the joint is unverified or the value is out of range.
+name when the table is missing or the value is out of range.
 ``joint_states`` carries the 26 ``dof_*`` names the robot model computes its 18 mimic
 followers from - never a follower and never a motor name.
 
@@ -39,14 +39,13 @@ from test_joint_table import Database, failing_statement  # noqa: E402
 
 from pib_motors.joint_table import (  # noqa: E402
     JointTableError,
-    UnverifiedJointError,
     load_joint_table,
 )
 from pib_motors.units import centideg_to_rad, rad_to_centideg  # noqa: E402
 
 
 class StubJointTable:
-    """A joint table over the given motor names, one-to-one and all verified.
+    """A joint table over the given motor names, one-to-one.
 
     The node's other plumbing tests care about stream priority, per-motor results,
     scheduling and the polling cadence, not about the calibrated transform. They name
@@ -59,7 +58,6 @@ class StubJointTable:
         self,
         motor_names: Iterable[str],
         *,
-        verified: bool = True,
         urdf_prefix: str = "dof_",
     ) -> None:
         self.variant = "stub-variant"
@@ -72,7 +70,6 @@ class StubJointTable:
                 key=name,
                 motor_name=name,
                 urdf_joint=urdf_joint,
-                calibration=SimpleNamespace(verified=verified),
             )
             self.names[name] = name
             self.names[urdf_joint] = name
@@ -94,11 +91,6 @@ class StubJointTable:
 
     def joint_to_motor_centideg(self, name: str, joint_rad: float) -> int:
         joint = self.joint(name)
-        if not joint.calibration.verified:
-            raise UnverifiedJointError(
-                f"joint {joint.key!r} is not verified; no command is derived from "
-                "an uncalibrated joint"
-            )
         value = float(joint_rad)
         if not math.isfinite(value):
             raise JointTableError(
@@ -407,23 +399,67 @@ def test_a_ratio_scales_the_command(database: Database) -> None:
     assert motors[0].writes == [1000]
 
 
-def test_an_unverified_joint_fails_by_name_and_writes_nothing(
-    database: Database,
-) -> None:
-    database.set_calibration("elbow_left", verified=0)
+def test_indexed_wrist_reference_through_both_drivers(database: Database):
+    import json
+
+    from tools.wrist_preview import cad_points
+
+    names = ["wrist_left", "wrist_right"]
+    for side, key in zip(("left", "right"), names):
+        database.set_calibration(key, curve=json.dumps(cad_points(side)))
     table = load_joint_table(database.path)
-    lookup, motors = _motor_lookup("elbow_left")
+    lookup, motors = _motor_lookup(*names)
     module = _load_motor_control(lookup, motors)
     node = _node(module, lookup, joint_table=table)
+    wire = ["dof_" + key for key in names]
+    target = math.radians(-20.75935)
+    assert _apply(module, node, _trajectory(wire, [target, target])).successful
+    assert [m.writes for m in motors] == [[4500], [-4500]]
+    state = SimpleNamespace(name=[], position=[])
+    measurements = {m.name: m.writes[-1] for m in motors}
+    assert module.joint_state_from_measurements(state, measurements, table) == 2
+    assert state.name == wire
+    assert state.position == pytest.approx([target, target], abs=math.radians(0.001))
 
-    response = _apply(module, node, _trajectory(["elbow_left"], [math.radians(5.0)]))
+    # The unscaled linkage cannot reach +30° within the 90° motor envelope.
+    invalid = _trajectory(wire, [0.0, math.radians(30)])
+    assert not _apply(module, node, invalid).successful
+    assert [m.writes for m in motors] == [[4500], [-4500]]
 
-    assert response.successful is False
-    assert motors[0].writes == []
-    assert response.results[0].successful is False
-    assert response.results[0].error_code == "unverified"
-    assert "elbow_left" in response.results[0].detail
-    assert "not verified" in response.results[0].detail
+
+def test_wrist_commands_and_measured_joint_states_round_trip(database: Database):
+    import json
+
+    from tools.wrist_preview import TRAVEL, wrist_points
+
+    names = ["wrist_left", "wrist_right"]
+    for key in names:
+        database.set_calibration(
+            key, curve=json.dumps(wrist_points((-TRAVEL, 0.0, TRAVEL)))
+        )
+    table = load_joint_table(database.path)
+    lookup, motors = _motor_lookup(*names)
+    module = _load_motor_control(lookup, motors)
+    node = _node(module, lookup, joint_table=table)
+    wire = ["dof_" + key for key in names]
+    for angle in (0, 15, 29.99, 30, -30, -15.5, 0):
+        target = math.radians(angle)
+        command = _trajectory(wire, [target, -target])
+        assert _apply(module, node, command).successful
+        measurements = {m.name: m.writes[-1] for m in motors}
+        state = SimpleNamespace(name=[], position=[])
+        assert module.joint_state_from_measurements(state, measurements, table) == 2
+        assert state.name == wire
+        assert state.position == pytest.approx(
+            [target, -target], abs=math.radians(0.003)
+        )
+
+    assert motors[0].writes[1] == 3095
+    assert motors[1].writes[1] == -3149
+    assert motors[0].writes[3:5] == [9000, -9000]
+    invalid = _trajectory(wire, [0.0, math.radians(30.01)])
+    assert not _apply(module, node, invalid).successful
+    assert all(len(motor.writes) == 7 for motor in motors)
 
 
 def test_a_dof_name_and_the_stable_key_reach_the_same_motor(table) -> None:
@@ -802,35 +838,6 @@ def test_the_startup_pose_sends_a_joint_angle_not_a_motor_centidegree(table) -> 
     point = executor.node.requests[0].joint_trajectory.points[0]
     # 500 motor centidegrees are 5 degrees of the joint, sent as radians.
     assert point.positions[0] == pytest.approx(math.radians(5.0), abs=1e-9)
-
-
-def test_the_startup_pose_skips_an_unverified_joint_without_crashing(
-    database: Database,
-) -> None:
-    database.set_calibration("elbow_left", verified=0)
-    table = load_joint_table(database.path)
-    executor, pose_client = _load_startup_pose_executor()
-    executor.joint_table = table
-    executor.motors = [
-        FakeStartupMotor("elbow_left"),
-        FakeStartupMotor("wrist_left"),
-    ]
-    executor.DELAY_BETWEEN_MOTORS = 0.0
-    _stored_pose(
-        pose_client,
-        [
-            {"motorName": "elbow_left", "position": 500},
-            {"motorName": "wrist_left", "position": 100},
-        ],
-    )
-
-    completed = executor.execute()
-
-    assert completed is True
-    assert [
-        request.joint_trajectory.joint_names for request in executor.node.requests
-    ] == [["wrist_left"]]
-    assert any("elbow_left" in message for message in executor.node.logged)
 
 
 def test_the_startup_pose_skips_every_motor_without_a_joint_table() -> None:

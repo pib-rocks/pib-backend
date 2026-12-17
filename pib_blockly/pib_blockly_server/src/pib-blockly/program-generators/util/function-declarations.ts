@@ -628,6 +628,7 @@ _imitate_hands_state = {
     "last_rad": {},
     "no_hand_sent": False,
     "last_reject_log": 0.0,
+    "mapper": None,
 }
 
 def ${generator.FUNCTION_NAME_PLACEHOLDER_}(side: str = "both", parts: str = "all") -> None:
@@ -654,10 +655,25 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(side: str = "both", parts: str = "al
         "ring_right_stretch": (0.0, 1.5708),
         "pinky_left_stretch": (0.0, 1.5708),
         "pinky_right_stretch": (0.0, 1.5708),
+        "thumb_left_stretch": (0.0, 1.5708),
+        "thumb_right_stretch": (0.0, 1.5708),
         "thumb_left_opposition": (0.0, 2.0944),
         "thumb_right_opposition": (0.0, 2.0944),
     }
     cdeg_to_rad = math.pi / 18000.0
+
+    if _imitate_hands_state["mapper"] is None:
+        _backend_url = urlparse(
+            os.getenv("FLASK_API_BASE_URL", "http://flask-app:5000")
+        )
+        _imitate_hands_state["mapper"] = HandImitationMapper(
+            backend=BackendClient(
+                host=_backend_url.hostname or "flask-app",
+                port=_backend_url.port or 5000,
+                timeout=2.0,
+            )
+        )
+    mapper = _imitate_hands_state["mapper"]
 
     def _settle_pending() -> None:
         # Only a response the service accepted may move the deadband baseline, or a
@@ -754,34 +770,28 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(side: str = "both", parts: str = "al
         and len(det.keypoint_z) >= 21
     ]
 
-    def _handedness(det):
-        if "handedness" in det.scalar_names:
-            index = det.scalar_names.index("handedness")
+    def _scalar_val(det, key, default):
+        if key in det.scalar_names:
+            index = det.scalar_names.index(key)
             if index < len(det.scalar_values):
-                return float(det.scalar_values[index])
-        return 0.5
+                val = float(det.scalar_values[index])
+                if math.isfinite(val):
+                    return val
+        return default
+
+    _mapper_limits = getattr(mapper, "joint_limits", None) or {}
 
     def _clamp_joint(name, val_rad):
-        low, high = _JOINT_LIMITS_RAD.get(name, (-math.pi, math.pi))
-        return max(low, min(high, val_rad))
-
-    def _bend_angle(pts, i0, i1, i2, i3):
-        v1 = (pts[i0][0] - pts[i1][0], pts[i0][1] - pts[i1][1], pts[i0][2] - pts[i1][2])
-        v2 = (pts[i2][0] - pts[i3][0], pts[i2][1] - pts[i3][1], pts[i2][2] - pts[i3][2])
-        n1 = math.sqrt(v1[0] * v1[0] + v1[1] * v1[1] + v1[2] * v1[2])
-        n2 = math.sqrt(v2[0] * v2[0] + v2[1] * v2[1] + v2[2] * v2[2])
-        if n1 < 1e-6 or n2 < 1e-6:
-            return 0.0
-        cos_a = max(
-            -1.0,
-            min(1.0, (v1[0] * v2[0] + v1[1] * v2[1] + v1[2] * v2[2]) / (n1 * n2)),
+        low, high = _mapper_limits.get(
+            name, _JOINT_LIMITS_RAD.get(name, (-math.pi, math.pi))
         )
-        return math.acos(cos_a)
+        return max(low, min(high, val_rad))
 
     targets = {}
     is_no_hand_send = False
 
     if len(valid_hands) == 0:
+        mapper.reset()
         if parts in ("all", "arms") and not _imitate_hands_state["no_hand_sent"]:
             # Native arms-down rest pose (Startup/Resting in joint radians).
             rest_left = {
@@ -805,28 +815,19 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(side: str = "both", parts: str = "al
             is_no_hand_send = bool(targets)
     else:
         _imitate_hands_state["no_hand_sent"] = False
+        seen_sides = set()
         for det in valid_hands:
-            handedness = _handedness(det)
+            handedness = _scalar_val(det, "handedness", 0.5)
             is_person_right = handedness > 0.5
             robot_side = "left" if is_person_right else "right"
             if side not in ("both", robot_side):
                 continue
+            seen_sides.add(robot_side)
 
-            pts = [
-                (
-                    det.keypoint_x[k] / fw,
-                    det.keypoint_y[k] / fw,
-                    det.keypoint_z[k],
-                )
-                for k in range(21)
-            ]
             wx = (det.keypoint_x[0] / fw) * 1152.0
             wy = (det.keypoint_y[0] / fh) * 648.0
-            a_thumb = _bend_angle(pts, 1, 2, 4, 3)
-            a_idx = _bend_angle(pts, 5, 6, 8, 7)
-            a_mid = _bend_angle(pts, 9, 10, 12, 11)
-            a_rng = _bend_angle(pts, 13, 14, 16, 15)
-            a_ltl = _bend_angle(pts, 17, 18, 20, 19)
+            roi_size_raw = _scalar_val(det, "roi_size", 0.0)
+            roi_size = roi_size_raw if roi_size_raw > 0.0 else None
 
             if robot_side == "right":
                 if parts in ("all", "arms"):
@@ -840,27 +841,6 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(side: str = "both", parts: str = "al
                     )
                     targets["lower_arm_right_rotation"] = -7400.0 * cdeg_to_rad
                     targets["elbow_right"] = math.pi / 4.0 + 3700.0 * cdeg_to_rad
-                if parts in ("all", "fingers"):
-                    targets["thumb_right_opposition"] = (
-                        math.pi / 3.0
-                        + (-3.0 * (a_thumb * 5000.0 - 9000.0)) * cdeg_to_rad / 1.5
-                    )
-                    targets["index_right_stretch"] = (
-                        math.pi / 4.0
-                        + (-(a_idx * 5000.0 - 6000.0)) * cdeg_to_rad / 2.0
-                    )
-                    targets["middle_right_stretch"] = (
-                        math.pi / 4.0
-                        + (-(a_mid * 5000.0 - 9000.0)) * cdeg_to_rad / 2.0
-                    )
-                    targets["ring_right_stretch"] = (
-                        math.pi / 4.0
-                        + (-(a_rng * 5000.0 - 9000.0)) * cdeg_to_rad / 2.0
-                    )
-                    targets["pinky_right_stretch"] = (
-                        math.pi / 4.0
-                        + (-(a_ltl * 5000.0 - 9000.0)) * cdeg_to_rad / 2.0
-                    )
             else:
                 if parts in ("all", "arms"):
                     sh_h = wx * 13.0 - 4000.0
@@ -873,27 +853,21 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(side: str = "both", parts: str = "al
                     )
                     targets["elbow_left"] = math.pi / 4.0 + 2500.0 * cdeg_to_rad
                     targets["lower_arm_left_rotation"] = 9000.0 * cdeg_to_rad
-                if parts in ("all", "fingers"):
-                    targets["thumb_left_opposition"] = (
-                        math.pi / 3.0
-                        + (-3.0 * (a_thumb * 5000.0 - 9000.0)) * cdeg_to_rad / 1.5
-                    )
-                    targets["index_left_stretch"] = (
-                        math.pi / 4.0
-                        + (-(a_idx * 5000.0 - 9000.0)) * cdeg_to_rad / 2.0
-                    )
-                    targets["middle_left_stretch"] = (
-                        math.pi / 4.0
-                        + (-(a_mid * 5000.0 - 9000.0)) * cdeg_to_rad / 2.0
-                    )
-                    targets["ring_left_stretch"] = (
-                        math.pi / 4.0
-                        + (-(a_rng * 5000.0 - 6000.0)) * cdeg_to_rad / 2.0
-                    )
-                    targets["pinky_left_stretch"] = (
-                        math.pi / 4.0
-                        + (-(a_ltl * 5000.0 - 6000.0)) * cdeg_to_rad / 2.0
-                    )
+
+            if parts in ("all", "fingers"):
+                finger_targets = mapper.map_hand(
+                    det.keypoint_x[:21],
+                    det.keypoint_y[:21],
+                    det.keypoint_z[:21],
+                    side=robot_side,
+                    frame_width=fw,
+                    roi_size=roi_size,
+                )
+                targets.update(finger_targets)
+
+        for missing_side in ("left", "right"):
+            if missing_side not in seen_sides:
+                mapper.reset(missing_side)
 
     clamped = {name: _clamp_joint(name, val) for name, val in targets.items()}
     deadband = 150.0 * cdeg_to_rad

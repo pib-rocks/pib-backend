@@ -70,7 +70,7 @@ class StartupPoseExecutor:
         """The joint angle a stored motor centidegree stands for, or ``None``.
 
         ``None`` means the pose cannot be sent for this motor - no joint table, no
-        row for the motor, an unverified calibration, or a position outside a
+        row for the motor, or a position outside a
         calibrated curve - so the caller skips it and startup carries on instead of
         aborting the node.
         """
@@ -83,12 +83,6 @@ class StartupPoseExecutor:
             return None
         try:
             joint = table.joint(motor.name)
-            if not joint.calibration.verified:
-                self.node.get_logger().error(
-                    f"Skipping motor '{motor.name}' in the startup pose: joint "
-                    f"'{joint.key}' is not verified"
-                )
-                return None
             radians = table.motor_to_joint_rad(joint.key, position_centideg)
         except JointTableError as error:
             self.node.get_logger().error(

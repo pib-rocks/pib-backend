@@ -11,8 +11,7 @@ turns motor centidegrees into hardware ticks and back (``feetech_actuator``,
 centidegrees, so it never applies that sign again; it only checks that the
 binding stored for this variant agrees with the sign the actuator is using.
 
-An unverified joint has no trustworthy zero, so it refuses to command and never
-produces a value. Nothing here silently falls back to a one-to-one mapping: a
+Nothing here silently falls back to a one-to-one mapping: a
 missing table, a missing row or a broken calibration is a named error.
 """
 
@@ -23,8 +22,11 @@ import math
 import os
 import sqlite3
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any, Iterable
+
+from pib_joint_curve import CurveError, JointCurve
 
 from pib_motors.units import centideg_to_rad, rad_to_centideg
 
@@ -84,10 +86,6 @@ class JointTableError(ValueError):
     """The joint tables cannot be read, or do not describe this robot."""
 
 
-class UnverifiedJointError(JointTableError):
-    """Refusing to command a joint no calibration has verified."""
-
-
 class OperationalLimitError(JointTableError):
     """A joint position outside the range this release allows the joint."""
 
@@ -121,7 +119,7 @@ class JointDefinition:
     operational_max_rad: float
     ratio: float
     #: Release curve, if the release ships one; a calibration overrides it.
-    curve: tuple[tuple[float, float], ...] | None = None
+    curve: JointCurve | None = None
 
 
 @dataclass(frozen=True)
@@ -148,10 +146,8 @@ class JointCalibration:
     joint_key: str
     direction: int
     offset_rad: float
-    curve: tuple[tuple[float, float], ...] | None
+    curve: JointCurve | None
     active_cable_length_mm: float | None
-    verified: bool
-    verified_at: Any = None
     updated_at: Any = None
 
 
@@ -177,7 +173,7 @@ class Joint:
         return self.binding.motor_name
 
     @property
-    def curve(self) -> tuple[tuple[float, float], ...] | None:
+    def curve(self) -> JointCurve | None:
         """The measured curve when there is one, else the release curve."""
         return self.calibration.curve or self.definition.curve
 
@@ -264,16 +260,11 @@ class JointTable:
     def joint_to_motor_centideg(self, name: str, joint_rad: float) -> int:
         """The motor command, in centidegrees, for a joint position in radians.
 
-        Refuses an unverified joint and a position outside the operational
-        limits. The result is clamped to the motor's soft limits; the motor's
-        hard rotation range stays the final clamp in ``Motor.set_position``.
+        Refuses a position outside the operational limits. The result is clamped
+        to the motor's soft limits; the motor's hard rotation range stays the
+        final clamp in ``Motor.set_position``.
         """
         joint = self.joint(name)
-        if not joint.calibration.verified:
-            raise UnverifiedJointError(
-                f"joint {joint.key!r} is not verified; no command is derived from "
-                "an uncalibrated joint"
-            )
 
         value = float(joint_rad)
         if not math.isfinite(value):
@@ -295,7 +286,10 @@ class JointTable:
 
         curve = joint.curve
         if curve:
-            motor_rad = _interpolate(curve, value, joint_key=joint.key)
+            try:
+                motor_rad = curve.motor_at(value)
+            except CurveError as error:
+                raise JointTableError(str(error)) from error
         else:
             motor_rad = _linear_motor_rad(joint, value)
         return _clamp_to_soft_limits(joint, rad_to_centideg(motor_rad))
@@ -303,9 +297,8 @@ class JointTable:
     def motor_to_joint_rad(self, name: str, motor_centideg: int | float) -> float:
         """The joint position in radians for a measured motor centidegree.
 
-        The inverse of the same transform, for display. No verified gate: a
-        measurement is shown, not commanded. The actuator's polarity is not
-        applied here either - it already converted the hardware ticks.
+        The inverse of the same transform, for display. The actuator's polarity
+        is not applied here either - it already converted the hardware ticks.
 
         A measurement outside a calibrated curve is a named error and no value:
         the curve is the only thing that relates the two, so inventing one there
@@ -316,7 +309,10 @@ class JointTable:
 
         curve = joint.curve
         if curve:
-            return _interpolate(curve, motor_rad, joint_key=joint.key, inverse=True)
+            try:
+                return curve.joint_at(motor_rad)
+            except CurveError as error:
+                raise JointTableError(str(error)) from error
 
         definition = joint.definition
         calibration = joint.calibration
@@ -550,8 +546,6 @@ def _joint_from_rows(
         active_cable_length_mm=_optional_float(
             calibration_row["active_cable_length_mm"]
         ),
-        verified=bool(calibration_row["verified"]),
-        verified_at=calibration_row["verified_at"],
         updated_at=calibration_row["updated_at"],
     )
     _validate(definition, binding, calibration, variant)
@@ -634,8 +628,13 @@ def _validate(
         raise JointTableError(f"joint {key!r} has a non-finite offset_rad")
 
 
-def _curve(value: Any, joint_key: str) -> tuple[tuple[float, float], ...] | None:
-    """Parse a stored curve: a list of ``[joint_rad, motor_rad]`` points."""
+@lru_cache(maxsize=64)
+def _curve(value: str | bytes | None, joint_key: str) -> JointCurve | None:
+    """Cache immutable curves by SQLite contents across command-time reloads.
+
+    The key includes the full JSON text. A changed calibration takes effect
+    on the first reload and a malformed replacement still fails validation.
+    """
     if value is None:
         return None
     document = value
@@ -646,40 +645,10 @@ def _curve(value: Any, joint_key: str) -> tuple[tuple[float, float], ...] | None
             raise JointTableError(
                 f"joint {joint_key!r} carries a curve that is not valid JSON: {error}"
             ) from error
-    if not isinstance(document, list) or not document:
-        return None
-
-    points: list[tuple[float, float]] = []
-    for index, point in enumerate(document):
-        if (
-            not isinstance(point, (list, tuple))
-            or len(point) != 2
-            or not all(isinstance(number, (int, float)) for number in point)
-        ):
-            raise JointTableError(
-                f"joint {joint_key!r} carries curve point #{index} as {point!r}; "
-                "expected [joint_rad, motor_rad]"
-            )
-        points.append((float(point[0]), float(point[1])))
-
-    if len(points) < 2:
-        raise JointTableError(
-            f"joint {joint_key!r} carries a curve of {len(points)} point(s); "
-            "interpolation needs at least two"
-        )
-    motor_increasing = points[1][1] > points[0][1]
-    for index in range(1, len(points)):
-        if points[index][0] <= points[index - 1][0]:
-            raise JointTableError(
-                f"joint {joint_key!r} carries a curve whose joint positions do not "
-                f"increase at point #{index}"
-            )
-        if (points[index][1] > points[index - 1][1]) != motor_increasing:
-            raise JointTableError(
-                f"joint {joint_key!r} carries a curve whose motor positions are not "
-                "monotonic"
-            )
-    return tuple(points)
+    try:
+        return JointCurve.parse(joint_key, document)
+    except CurveError as error:
+        raise JointTableError(str(error)) from error
 
 
 # --- the transform itself -------------------------------------------------
@@ -692,37 +661,6 @@ def _linear_motor_rad(joint: Joint, joint_rad: float) -> float:
         calibration.direction * definition.ratio * (joint_rad - definition.zero_rad)
         + calibration.offset_rad
     )
-
-
-def _interpolate(
-    curve: Sequence[tuple[float, float]],
-    value: float,
-    *,
-    joint_key: str,
-    inverse: bool = False,
-) -> float:
-    """Read a curve in joint-to-motor order, or backwards when ``inverse``."""
-    source = 1 if inverse else 0
-    target = 0 if inverse else 1
-    positions = [point[source] for point in curve]
-
-    if value < positions[0] or value > positions[-1]:
-        direction = "motor" if inverse else "joint"
-        raise JointTableError(
-            f"joint {joint_key!r} has a calibrated curve over "
-            f"{positions[0]:.6f}..{positions[-1]:.6f} rad of {direction} position; "
-            f"{value:.6f} rad is outside it"
-        )
-
-    for index in range(1, len(curve)):
-        if value <= positions[index]:
-            lower, upper = curve[index - 1], curve[index]
-            span = positions[index] - positions[index - 1]
-            if span == 0:  # pragma: no cover - the curve is validated to increase
-                return lower[target]
-            fraction = (value - positions[index - 1]) / span
-            return lower[target] + fraction * (upper[target] - lower[target])
-    return curve[-1][target]  # pragma: no cover - covered by the range check above
 
 
 def _clamp_to_soft_limits(joint: Joint, motor_centideg: int) -> int:
