@@ -399,14 +399,44 @@ def test_a_ratio_scales_the_command(database: Database) -> None:
     assert motors[0].writes == [1000]
 
 
+def test_indexed_wrist_reference_through_both_drivers(database: Database):
+    import json
+
+    from tools.wrist_preview import cad_points
+
+    names = ["wrist_left", "wrist_right"]
+    for side, key in zip(("left", "right"), names):
+        database.set_calibration(key, curve=json.dumps(cad_points(side)))
+    table = load_joint_table(database.path)
+    lookup, motors = _motor_lookup(*names)
+    module = _load_motor_control(lookup, motors)
+    node = _node(module, lookup, joint_table=table)
+    wire = ["dof_" + key for key in names]
+    target = math.radians(-20.75935)
+    assert _apply(module, node, _trajectory(wire, [target, target])).successful
+    assert [m.writes for m in motors] == [[4500], [-4500]]
+    state = SimpleNamespace(name=[], position=[])
+    measurements = {m.name: m.writes[-1] for m in motors}
+    assert module.joint_state_from_measurements(state, measurements, table) == 2
+    assert state.name == wire
+    assert state.position == pytest.approx([target, target], abs=math.radians(0.001))
+
+    # The unscaled linkage cannot reach +30° within the 90° motor envelope.
+    invalid = _trajectory(wire, [0.0, math.radians(30)])
+    assert not _apply(module, node, invalid).successful
+    assert [m.writes for m in motors] == [[4500], [-4500]]
+
+
 def test_wrist_commands_and_measured_joint_states_round_trip(database: Database):
     import json
 
-    from tools.wrist_preview import wrist_points
+    from tools.wrist_preview import TRAVEL, wrist_points
 
     names = ["wrist_left", "wrist_right"]
     for key in names:
-        database.set_calibration(key, curve=json.dumps(wrist_points()))
+        database.set_calibration(
+            key, curve=json.dumps(wrist_points((-TRAVEL, 0.0, TRAVEL)))
+        )
     table = load_joint_table(database.path)
     lookup, motors = _motor_lookup(*names)
     module = _load_motor_control(lookup, motors)

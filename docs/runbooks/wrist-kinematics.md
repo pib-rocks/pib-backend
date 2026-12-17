@@ -1,75 +1,110 @@
 # Wrist kinematics in the offline preview (PR-2457)
 
-The Cerebra slider and `dof_wrist_left` / `dof_wrist_right` stay in joint
-radians. The viewer already rotates the palm through the requested angle.
-Only the backend relates it to the motor. The examples below use degrees.
+Cerebra and the URDF use the palm angle, nominally −30° to +30°. The
+backend converts between joint radians and motor readings. The viewer needs
+only `dof_wrist_left` and `dof_wrist_right`. No moving rod, eccentric or
+closed chain is needed in the production export.
 
-Run from the repository root with Python 3.12. These commands do not connect
-to a robot, read a database or install a calibration.
+## Run without a robot
+
+From the repository root, use Python 3.12. These commands use degrees at
+the command line. They never open a database or send motor commands.
 
 ```sh
 python -m tools.wrist_preview
-python -m tools.wrist_preview --joint 15
-python -m tools.wrist_preview --motor 45
-python -m tools.wrist_preview --anchors 86 2 -88 --joint 0
+python -m tools.wrist_preview --side left --joint 15
+python -m tools.wrist_preview --side left --motor 45
+python -m tools.wrist_preview --side right --joint -20.75935
 ```
 
-The default simulation maps −30°, 0° and +30° of wrist bend to −90°, 0° and
-+90° of motor travel. The last example uses synthetic reversed readings with a
-2° centre. Enter motor readings in order of increasing **joint** angle.
+With the indexed left crank, a +15° wrist target gives a −31.22° motor
+command and +14.99926° feedback. A +45° motor reading gives −20.75940°.
+The right example gives −45° using the historical right motor axis.
 
 ```mermaid
 xychart-beta
-    title "Nominal wrist bend versus motor travel"
-    x-axis "Motor (degrees)" [-90, -75, -60, -45, -30, -15, 0, 15, 30, 45, 60, 75, 90]
+    title "Left wrist bend over the usable crank arc (CAD samples)"
+    x-axis "Left crank mate (degrees)" [-90, -75, -60, -45, -30, -15, 0, 15, 30, 45, 60, 75]
     y-axis "Wrist (degrees)" -30 --> 30
-    line [-30, -28.817, -25.532, -20.549, -14.340, -7.354, 0, 7.495, 14.574, 20.806, 25.729, 28.900, 30]
+    line [29.99647, 28.80493, 25.58618, 20.65945, 14.45849, 7.43206, 0, -7.44367, -14.50479, -20.75940, -25.73867, -28.95499]
 ```
 
-## Physical crank and calibrated motor coordinates
+## Evidence by side and variant
 
-The [earlier Onshape assembly](https://github.com/pib-rocks/pib-3d/blob/6df75d9358dd3cd555fb9b206eeefaa304592dea/urdf/pib.urdf)
-places the wrist axis at (114.9993, −10) mm relative to the crank axis in
-the linkage plane. The eccentric radius is 6 mm, the rod length is 115 mm
-and the palm lever is 12 mm. Two projected pin pairs in the tests come
-from this assembly. The December 16 GLB files for both variants agree on
-the 12 mm centre distance between the pivot and rod bores in both D01 palms.
-They omit the crank and rod, so the remaining dimensions still need checking.
+Project into the forearm shell C19 plane (−Y, −Z) in millimetres. Use the
+motor shaft as origin. The [earlier Onshape assembly](https://github.com/pib-rocks/pib-3d/blob/6df75d9358dd3cd555fb9b206eeefaa304592dea/urdf/pib.urdf)
+puts both wrist pivots at (114.9993, −10). The separate left test exports
+agree within 0.001 mm, with a 6 mm crank, 115 mm rod between pin centres
+and 12 mm palm lever. The two full GLB exports confirm the 12 mm D01 lever,
+the +X hinge axis in the local C19 frame and ±30° nominal limits on all
+four wrists. They omit the drive links.
 
-For each target, intersect the 6 mm crank circle with a 115 mm circle around
-the moving palm pin. Follow the solution through neutral. Relative to neutral,
-the estimated turning points are −89.157° and +90.864°. The first solutions
-for −30° and +30° are −88.898° and +90.781°. These are **geometric crank
-angles** before applying any calibration. A full-turn mechanism can reach
-the same bend twice. The controller must stay on one continuous arc.
+| Wrist | Independent reference | Assumption still to check |
+| --- | --- | --- |
+| Edu left | Onshape at 0° and +45° gives 0° and −20.75935° respectively. The crank axis is −X. | Physical zero, polarity and stops |
+| Advanced left | Old exports gave 0° at −3.30854° and +20.39400° at +41.69139°. Rotating the eccentric by 180° in the reconstruction predicts the Edu positions within 0.001°. | Corrected installation and physical limits |
+| Edu right | The historical right crank axis is +X. Its pin and lever at the exported pose close the linkage within 0.001 mm. | Current right crank index, direction and physical limits |
+| Advanced right | Same hinge and lever as Edu right in the full model. | Uses the same historical right drive geometry pending a separate check |
 
-The preview scales each half of this arc to its two motor references.
-It samples the linkage more densely near the stops and produces 361
-`[joint_rad, motor_rad]` pairs. Both the driver and the API interpolate
-this same table. A calibrated curve already includes direction and offset.
-Actuator polarity stays at the hardware boundary. A measurement outside
-the table is rejected. The slider range is the intersection of the model,
-the calibrated range and the motor soft limits.
+The old left Advanced offset belongs to the reversed assembly. Do not
+carry either −3.31° or a half turn into software. CAD mate signs describe
+coordinates. Physical actuator polarity is checked at the hardware boundary.
 
-## Validation and release boundary
+## Invertible travel
 
-The tests use temporary databases and fake actuators. They exercise both
-variants, both hands, stored poses, ROS feedback and a 6,001-position sweep.
-The maximum slider round-trip error after rounding to motor centidegrees
-was 0.00252° in the nominal simulation. This measures software precision.
+For each wrist angle, intersect the 6 mm crank circle with the 115 mm circle
+about the moving palm pin. Follow the first solution from neutral. The
+geometric crank phase at neutral is 89.34230°. Crank displacement increases
+opposite to the left motor mate and along the historical right mate.
+
+A full revolution gives two possible motor positions for most wrist angles.
+The rod and crank align at geometric displacements −89.15655° and +90.86391°.
+The first solutions for wrist −30° and +30° occur at −88.89847° and
++90.78083°. The second exceeds the ±90° motor envelope. The preview
+intersects the first arc with the two angle limits and rounds motor stops
+towards neutral to whole centidegrees. It never wraps to a second solution.
+
+| Wrist angle in the unscaled model | Left motor mate | Right motor mate |
+| --- | ---: | ---: |
+| −29.99997639° | +88.89° | −88.89° |
+| 0° | 0° | 0° |
+| +29.99647465° | −90.00° | +90.00° |
+
+The displayed limits round to ±30°. The API uses the actual bounds of a
+loaded table, intersected with the operational and motor soft limits.
+An exact ±30° target lies outside this reference. For example, the left
+preview rejects both `--joint 30` and `--motor 90`. Avoid extrapolating or
+moving a stop to force a nominal endpoint.
+
+## Calibration and checks
+
+The preview samples 363 pairs of absolute `[joint_rad, motor_rad]` values,
+more densely near the stops. The API and driver interpolate the same table
+in both directions. Its motor values include direction and offset already.
+The actuator still applies its own tick polarity. No linkage calculation
+runs in the renderer.
+
+Only use the optional three-point fit when the **same wrist** reaches
+−30°, 0° and +30° safely. Supply motor readings in that joint order. The
+following synthetic example has a reversed sign and a +2° centre.
 
 ```sh
+python -m tools.wrist_preview --anchors 86 2 -88 --joint 0
 python -m pytest -q tests/unit/test_wrist_curve.py tests/unit/test_motor_control_joint_space.py
 ```
 
-The installer does not seed this estimate. A machine without a stored curve
-keeps its existing linear conversion. Before hardware use, verify the crank
-dimensions, direction, neutral and safe end stops for each side and variant.
-Record the motor readings at the three references and check independent
-intermediate positions. If a target is physically unreachable, narrow the
-accepted range. Keep the existing motor limits. Recheck calibration on a
-variant change because the calibration row is keyed by joint alone.
+The tests use temporary databases and simulated actuators. They check
+both variants, both directions, stored poses, ROS feedback and refused
+commands. Across 6,001 targets per side, the maximum error after rounding
+the command to centidegrees was 0.00250° or less against table feedback
+and 0.00261° or less against the geometric model. Across all 17,890
+accepted centidegree readings per side the feedback interpolation error
+was below 0.00036°. These numbers measure software precision only.
 
-Review stored poses before enabling a new curve. They contain motor
-centidegrees and may correspond to different joint angles after calibration.
-The preview does not migrate or delete them.
+No installer seeds a CAD estimate. Without a curve the existing linear
+mapping remains active. Before enabling a curve, verify neutral, direction,
+safe stops and independent intermediate positions for each wrist on each
+variant. If the stops differ, restrict the usable interval to measured
+travel. Recheck calibration on a variant change because the calibration row
+is keyed by joint alone. Stored poses contain motor centidegrees, so review
+them before changing a calibration. The preview leaves them untouched.

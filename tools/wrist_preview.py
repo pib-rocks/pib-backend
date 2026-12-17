@@ -11,13 +11,13 @@ import math
 
 from pib_joint_curve import JointCurve
 
-# Reference dimensions (mm) from the older closed-chain Onshape assembly.
-# A present-day URDF contains only the output joint, not the crank pivots.
+# Nominal pivot distances (mm) in the C19 shell plane (-Y, -Z). The two
+# left Onshape test assemblies agree to 0.001 mm. The production URDF
+# only needs the output joint.
 WRIST_X, WRIST_Y = 114.9993, -10.0
 CRANK, ROD, LEVER = 6.0, 115.0, 12.0
 BEND = math.radians(30)
 TRAVEL = math.radians(90)
-NOMINAL = (-TRAVEL, 0.0, TRAVEL)
 
 
 def crank_phase(bend: float) -> float:
@@ -46,8 +46,61 @@ def wrist_bend(phase: float) -> float:
     return math.atan2(dy, dx) - math.pi / 2 - math.acos(cosine)
 
 
-def wrist_points(anchors: tuple[float, float, float] = NOMINAL) -> list[list[float]]:
-    """Absolute [joint, motor] radians suitable for a temporary calibration.
+def turning_points() -> tuple[float, float]:
+    """Crank displacements from neutral when the rod and crank align."""
+    neutral = crank_phase(0.0)
+    span = math.hypot(WRIST_X, WRIST_Y)
+    bearing = math.atan2(WRIST_Y, WRIST_X)
+
+    def at_alignment(distance: float) -> float:
+        # The lever pin is distance from the motor and LEVER from the wrist.
+        cosine = (span**2 + distance**2 - LEVER**2) / (2 * span * distance)
+        pin_angle = bearing + math.acos(cosine)
+        phase = pin_angle if distance > ROD else pin_angle + math.pi
+        return phase - neutral
+
+    return at_alignment(ROD + CRANK), at_alignment(ROD - CRANK)
+
+
+def _half_curve(arc: float, start: float, stop: float, end_bend: float):
+    """Sample from neutral towards one stop, excluding neutral itself."""
+    neutral = crank_phase(0.0)
+    # Denser near the dead centres. Include the independent 45 degree check.
+    fractions = {1 - (1 - i / 180) ** 2 for i in range(1, 180)}
+    if abs(arc) > math.pi / 4:
+        fractions.add((math.pi / 4) / abs(arc))
+    for f in sorted(fractions):
+        yield [wrist_bend(neutral + f * arc), start + f * (stop - start)]
+    yield [end_bend, stop]
+
+
+def cad_points(side: str) -> list[list[float]]:
+    """Unscaled Onshape reference for the correctly indexed crank.
+
+    Left uses the observed Edu mate sign. Right uses the mirrored axis of the
+    earlier CAD assembly. Neither sign is a hardware polarity setting.
+    """
+    if side not in ("left", "right"):
+        raise ValueError("specify left or right")
+    sign = -1 if side == "left" else 1
+    neutral = crank_phase(0.0)
+    lower_turn, upper_turn = turning_points()
+
+    def half(bend: float):
+        # Select the first solution from neutral, intersect with motor travel,
+        # then round *towards* neutral to keep feedback on the same arc.
+        arc = crank_phase(bend) - neutral
+        if not lower_turn < arc < upper_turn:
+            raise ValueError("target crosses a crank turning point")
+        ticks = math.floor(math.degrees(min(abs(arc), TRAVEL)) * 100)
+        arc = math.copysign(math.radians(ticks / 100), arc)
+        return list(_half_curve(arc, 0.0, sign * arc, wrist_bend(neutral + arc)))
+
+    return [*reversed(half(-BEND)), [0.0, 0.0], *half(BEND)]
+
+
+def wrist_points(anchors: tuple[float, float, float]) -> list[list[float]]:
+    """Absolute [joint, motor] radians from explicit calibration readings.
 
     Anchors are the motor readings at -30°, neutral and +30° on ONE wrist.
     Scale each crank arc separately. This models a three-point calibration,
@@ -65,24 +118,9 @@ def wrist_points(anchors: tuple[float, float, float] = NOMINAL) -> list[list[flo
         raise ValueError("motor anchors must be representable in whole centidegrees")
 
     neutral = crank_phase(0.0)
-    points = []
-    # Sample more densely at the ends, where a small bend spans many motor ticks.
-    # Only table lookups are needed in the driver.
-    steps = 180
-    for sign, stop in ((-1, low), (1, high)):
-        arc = crank_phase(sign * BEND) - neutral
-        half = []
-        for i in range(1, steps):
-            fraction = 1 - (1 - i / steps) ** 2
-            angle = wrist_bend(neutral + fraction * arc)
-            half.append([angle, middle + fraction * (stop - middle)])
-        half.append([sign * BEND, stop])
-        if sign < 0:
-            points.extend(reversed(half))
-            points.append([0.0, middle])
-        else:
-            points.extend(half)
-    return points
+    lower = _half_curve(crank_phase(-BEND) - neutral, middle, low, -BEND)
+    upper = _half_curve(crank_phase(BEND) - neutral, middle, high, BEND)
+    return [*reversed(list(lower)), [0.0, middle], *upper]
 
 
 def main() -> None:
@@ -90,29 +128,49 @@ def main() -> None:
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--joint", type=float, help="slider target in degrees")
     group.add_argument("--motor", type=float, help="motor feedback in degrees")
-    parser.add_argument(
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument(
+        "--side",
+        choices=("left", "right"),
+        help="CAD reference (default left). Right uses the historical mirrored axis",
+    )
+    source.add_argument(
         "--anchors",
         nargs=3,
         type=float,
-        default=(-90, 0, 90),
         metavar=("LOW", "ZERO", "HIGH"),
-        help="motor degrees at -30, 0 and +30 degrees of wrist bend",
+        help="explicit motor readings at -30, 0 and +30 degrees, including direction",
     )
     args = parser.parse_args()
     try:
-        anchors = tuple(map(math.radians, args.anchors))
-        curve = JointCurve.parse("wrist", wrist_points(anchors))
+        if args.anchors is None:
+            side = args.side or "left"
+            curve = JointCurve.parse(f"wrist_{side}", cad_points(side))
+        else:
+            curve = JointCurve.parse(
+                "wrist", wrist_points(tuple(map(math.radians, args.anchors)))
+            )
         if args.motor is not None:
             bend = curve.joint_at(math.radians(args.motor))
-            print(f"Estimated wrist angle: {math.degrees(bend):.5f} deg")
+            print(f"Estimated wrist angle: {math.degrees(bend):.8f} deg")
             return
-        targets = [args.joint] if args.joint is not None else range(-30, 31, 5)
+        targets = (
+            [math.radians(args.joint)]
+            if args.joint is not None
+            else [
+                curve.points[0][0],
+                *map(math.radians, range(-25, 26, 5)),
+                curve.points[-1][0],
+            ]
+        )
         print("wrist_deg,motor_deg,feedback_deg")
         for target in targets:
-            motor = curve.motor_at(math.radians(target))
+            motor = curve.motor_at(target)
             command = round(math.degrees(motor) * 100) / 100
             feedback = curve.joint_at(math.radians(command))
-            print(f"{target:.5f},{command:.2f},{math.degrees(feedback):.5f}")
+            print(
+                f"{math.degrees(target):.8f},{command:.2f},{math.degrees(feedback):.8f}"
+            )
     except ValueError as error:
         parser.error(str(error))
 
