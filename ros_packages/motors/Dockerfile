@@ -31,8 +31,9 @@ RUN pip install --break-system-packages requests==2.32.3 pyserial==3.5
 
 COPY ./pib_api/client ./client
 COPY ./ros_packages/motors/pib_motors ./motors/pib_motors
+COPY ./pib_joint_curve /tmp/pib_joint_curve
 # In-repo packages without dependencies; --no-deps keeps pip from re-resolving the environment.
-RUN pip install --break-system-packages --no-deps ./client ./motors/pib_motors
+RUN pip install --break-system-packages --no-deps ./client ./motors/pib_motors /tmp/pib_joint_curve
 
 COPY ./ros_packages/datatypes ros2_ws/datatypes
 COPY ./ros_packages/button_service ros2_ws/button_service

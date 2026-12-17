@@ -12,6 +12,9 @@ motor's own radians into joint radians with the transform the driver uses
 
     joint_rad = (motor_rad - offset_rad) / (direction * ratio) + zero_rad
 
+When a curve is present, its absolute angle pairs replace the linear transform
+in both directions. The API and driver share the same interpolation.
+
 Everything here is joint radians. Motor centidegrees appear only where a stored pose
 keeps them, at the boundary, so no joint response carries a motor field.
 
@@ -28,10 +31,8 @@ from typing import Any, Mapping
 
 from model.joint_model import JointCalibration, JointDefinition, VariantBinding
 from model.pose_model import Pose
+from pib_joint_curve import CurveError, JointCurve
 from service import joint_service, pose_service, system_property_service
-
-#: Centidegrees per radian, the same conversion the motors node uses.
-CENTIDEGREES_PER_RADIAN = 18000.0 / math.pi
 
 
 class JointApiError(Exception):
@@ -99,11 +100,13 @@ class JointValueOutOfRangeError(JointGateError):
 
 
 def _centidegrees_to_radians(value: float) -> float:
-    return float(value) / 100.0 * math.pi / 180.0
+    # Match pib_motors.units even at a calibrated endpoint, where one extra
+    # floating-point step can put an otherwise valid reading outside the table.
+    return math.radians(float(value) / 100.0)
 
 
 def _radians_to_centidegrees(value: float) -> int:
-    return int(round(value * CENTIDEGREES_PER_RADIAN))
+    return int(round(math.degrees(value) * 100.0))
 
 
 @dataclass(frozen=True)
@@ -141,6 +144,12 @@ def joint_to_motor_rad(
     joint_rad: float, definition: JointDefinition, calibration: JointCalibration
 ) -> float:
     """The motor angle, in motor radians, that holds the joint at ``joint_rad``."""
+    curve = _curve(definition, calibration)
+    if curve:
+        try:
+            return curve.motor_at(joint_rad)
+        except CurveError as error:
+            raise JointDataError(str(error)) from error
     scale = _scale(definition, calibration)
     return scale * (joint_rad - definition.zero_rad) + calibration.offset_rad
 
@@ -149,6 +158,12 @@ def motor_to_joint_rad(
     motor_rad: float, definition: JointDefinition, calibration: JointCalibration
 ) -> float:
     """The joint angle, in joint radians, a motor angle stands for."""
+    curve = _curve(definition, calibration)
+    if curve:
+        try:
+            return curve.joint_at(motor_rad)
+        except CurveError as error:
+            raise JointDataError(str(error)) from error
     scale = _scale(definition, calibration)
     return (motor_rad - calibration.offset_rad) / scale + definition.zero_rad
 
@@ -164,19 +179,16 @@ def _scale(definition: JointDefinition, calibration: JointCalibration) -> float:
     return scale
 
 
-def _require_linear(
-    key: str, definition: JointDefinition, calibration: JointCalibration
-) -> None:
-    """Refuse a curved joint instead of serving a linear stand-in for it.
-
-    A calibration curve is the only thing that relates the two angles once one is
-    stored, so a linear answer there would be quietly wrong.
-    """
-    if calibration.curve or definition.curve:
-        raise JointDataError(
-            f"joint {key!r} carries a calibration curve; the joint API converts the "
-            "linear joint/motor transform only"
-        )
+def _curve(
+    definition: JointDefinition, calibration: JointCalibration
+) -> JointCurve | None:
+    """Validate both rows and prefer this robot's calibration, like the driver."""
+    try:
+        released = JointCurve.parse(definition.key, definition.curve)
+        measured = JointCurve.parse(definition.key, calibration.curve)
+        return measured or released
+    except CurveError as error:
+        raise JointDataError(str(error)) from error
 
 
 def _release_keys() -> list[str]:
@@ -252,13 +264,27 @@ def _joint_range(
     calibration: JointCalibration,
 ) -> JointRange:
     """Intersect the model's operational range with the servo's reachable range."""
-    _require_linear(key, definition, calibration)
-
     lower = definition.operational_min_rad
     upper = definition.operational_max_rad
     source = "cad"
 
-    if binding.enabled:
+    curve = _curve(definition, calibration)
+    if curve:
+        # A soft stop can be wider than the measured arc. Intersect in motor
+        # space first so neither endpoint requires extrapolation.
+        start, end = curve.motor_limits
+        if binding.enabled:
+            source = "cad+servo"
+            start = max(start, binding.motor_soft_min_rad)
+            end = min(end, binding.motor_soft_max_rad)
+        if start >= end:
+            raise JointDataError(
+                f"joint {key!r} has no usable motor range on variant {variant!r}"
+            )
+        a, b = curve.joint_at(start), curve.joint_at(end)
+        lower = max(lower, min(a, b))
+        upper = min(upper, max(a, b))
+    elif binding.enabled:
         source = "cad+servo"
         servo_lower = motor_to_joint_rad(
             binding.motor_soft_min_rad, definition, calibration

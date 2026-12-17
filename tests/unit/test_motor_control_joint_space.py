@@ -399,6 +399,39 @@ def test_a_ratio_scales_the_command(database: Database) -> None:
     assert motors[0].writes == [1000]
 
 
+def test_wrist_commands_and_measured_joint_states_round_trip(database: Database):
+    import json
+
+    from tools.wrist_preview import wrist_points
+
+    names = ["wrist_left", "wrist_right"]
+    for key in names:
+        database.set_calibration(key, curve=json.dumps(wrist_points()))
+    table = load_joint_table(database.path)
+    lookup, motors = _motor_lookup(*names)
+    module = _load_motor_control(lookup, motors)
+    node = _node(module, lookup, joint_table=table)
+    wire = ["dof_" + key for key in names]
+    for angle in (0, 15, 29.99, 30, -30, -15.5, 0):
+        target = math.radians(angle)
+        command = _trajectory(wire, [target, -target])
+        assert _apply(module, node, command).successful
+        measurements = {m.name: m.writes[-1] for m in motors}
+        state = SimpleNamespace(name=[], position=[])
+        assert module.joint_state_from_measurements(state, measurements, table) == 2
+        assert state.name == wire
+        assert state.position == pytest.approx(
+            [target, -target], abs=math.radians(0.003)
+        )
+
+    assert motors[0].writes[1] == 3095
+    assert motors[1].writes[1] == -3149
+    assert motors[0].writes[3:5] == [9000, -9000]
+    invalid = _trajectory(wire, [0.0, math.radians(30.01)])
+    assert not _apply(module, node, invalid).successful
+    assert all(len(motor.writes) == 7 for motor in motors)
+
+
 def test_a_dof_name_and_the_stable_key_reach_the_same_motor(table) -> None:
     lookup, motors = _motor_lookup("elbow_left")
     module = _load_motor_control(lookup, motors)
