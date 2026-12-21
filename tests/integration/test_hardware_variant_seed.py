@@ -14,13 +14,17 @@ from commands import (
 from model.button_program_model import ButtonProgram
 from model.controller_model import Controller
 from model.motor_model import Motor
+from model.motor_position_model import MotorPosition
+from model.pose_model import Pose
 from model.program_model import Program
 from model.system_property_model import SystemProperty
 from seed_profiles import get_profile
 from service.system_property_service import (
     HARDWARE_VARIANT_KEY,
     MICROPHONE_DESIRED_STATE_KEY,
+    set_property,
 )
+from default_pose_constants import CALIBRATION_POSE_NAME, STARTUP_POSE_NAME
 
 
 @pytest.mark.parametrize(
@@ -174,3 +178,97 @@ def test_seed_db_fails_for_variant_without_profile(
         assert "pib5edu" in str(result.exception)
         assert Controller.query.count() == 0
         assert Motor.query.count() == 0
+
+
+def _pose_positions(pose_name: str) -> dict[str, int]:
+    pose = Pose.query.filter_by(name=pose_name).one()
+    return {
+        row.motor_name: row.position
+        for row in MotorPosition.query.filter_by(pose_id=pose.id)
+    }
+
+
+def test_seed_db_writes_the_measured_pib5edu_startup_pose(app):
+    """A fresh pib5edu database seeds the rest pose measured on the robot."""
+    with app.app_context():
+        db.session.remove()
+        db.drop_all()
+        db.create_all()
+
+        result = CliRunner().invoke(seed_db, [])
+
+        assert result.exit_code == 0, result.output
+        startup = _pose_positions(STARTUP_POSE_NAME)
+        assert startup["elbow_left"] == 1500
+        assert startup["elbow_right"] == 1500
+        assert startup["shoulder_vertical_left"] == -7000
+        assert startup["shoulder_vertical_right"] == -7000
+        assert startup["shoulder_horizontal_left"] == -8000
+        assert startup["shoulder_horizontal_right"] == -8000
+        for motor_name in (
+            "thumb_right_opposition",
+            "thumb_right_stretch",
+            "index_right_stretch",
+            "middle_right_stretch",
+            "ring_right_stretch",
+            "pinky_right_stretch",
+            "thumb_left_opposition",
+            "thumb_left_stretch",
+            "index_left_stretch",
+            "middle_left_stretch",
+            "ring_left_stretch",
+            "pinky_left_stretch",
+        ):
+            assert startup[motor_name] == -9000, motor_name
+        assert startup["turn_head_motor"] == 0
+        assert startup["tilt_forward_motor"] == 0
+        assert startup["wrist_left"] == 0
+        assert startup["wrist_right"] == 0
+        assert set(_pose_positions(CALIBRATION_POSE_NAME).values()) == {0}
+
+
+@pytest.mark.parametrize("variant", ["pib4edu", "pib5advanced", "pib5museum"])
+def test_seed_db_keeps_the_neutral_startup_pose_for_the_other_variants(
+    app,
+    monkeypatch: pytest.MonkeyPatch,
+    variant: str,
+):
+    monkeypatch.setenv("PIB_HARDWARE_VARIANT", variant)
+
+    with app.app_context():
+        db.session.remove()
+        db.drop_all()
+        db.create_all()
+
+        result = CliRunner().invoke(seed_db, [])
+
+        assert result.exit_code == 0, result.output
+        startup = _pose_positions(STARTUP_POSE_NAME)
+        assert startup
+        assert set(startup.values()) == {0}
+
+
+def test_the_legacy_startup_migration_only_touches_the_shoulder_motors(app):
+    """The pib5advanced shoulder migration must not zero a finger rest position."""
+    with app.app_context():
+        set_property(HARDWARE_VARIANT_KEY, "pib5advanced", "command")
+        pose = Pose.query.filter_by(name=STARTUP_POSE_NAME).one()
+        rows = {
+            row.motor_name: row
+            for row in MotorPosition.query.filter_by(pose_id=pose.id)
+        }
+        rows["shoulder_vertical_left"].position = -7000
+        rows["shoulder_horizontal_right"].position = -9000
+        rows["index_left_stretch"].position = -9000
+        rows["pinky_right_stretch"].position = 8900
+        db.session.commit()
+
+        result = CliRunner().invoke(seed_db, [])
+
+        assert result.exit_code == 0, result.output
+        assert "already contains data" in result.output
+        startup = _pose_positions(STARTUP_POSE_NAME)
+        assert startup["shoulder_vertical_left"] == 0
+        assert startup["shoulder_horizontal_right"] == 0
+        assert startup["index_left_stretch"] == -9000
+        assert startup["pinky_right_stretch"] == 8900

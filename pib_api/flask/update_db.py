@@ -1,13 +1,23 @@
 from app.app import db, app
 from default_pose_constants import (
-    STARTUP_POSITIONS,
     CALIBRATION_POSITIONS,
     STARTUP_POSE_NAME,
     CALIBRATION_POSE_NAME,
+    startup_positions_for,
 )
 from model.motor_position_model import MotorPosition
 from model.pose_model import Pose
 from model.util import generate_uuid
+from seed_profiles import resolve_variant_and_source
+from service.system_property_service import HARDWARE_VARIANT_KEY, get_property_value
+
+
+def _seeded_startup_positions() -> dict[str, int]:
+    """The Startup/Resting seed of the variant this database runs on."""
+    variant = (
+        get_property_value(HARDWARE_VARIANT_KEY) or resolve_variant_and_source()[0]
+    )
+    return startup_positions_for(variant)
 
 
 def update_db():
@@ -17,11 +27,11 @@ def update_db():
     motor positions to defaults. For Startup/Resting pose, only creates
     initial positions (preserves user modifications).
     """
-    default_poses = {
-        STARTUP_POSE_NAME: STARTUP_POSITIONS,
-        CALIBRATION_POSE_NAME: CALIBRATION_POSITIONS,
-    }
     with app.app_context():
+        default_poses = {
+            STARTUP_POSE_NAME: _seeded_startup_positions(),
+            CALIBRATION_POSE_NAME: CALIBRATION_POSITIONS,
+        }
         for pose_name, motor_positions in default_poses.items():
             pose = db.session.query(Pose).filter_by(name=pose_name).first()
 
