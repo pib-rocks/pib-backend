@@ -52,6 +52,14 @@ PIB5EDU_MOTOR_PARAMETER_DEVIATIONS = {
     "elbow_left": {"upper_endpoint": "min"},
     "shoulder_vertical_left": {"upper_endpoint": "min"},
     "shoulder_horizontal_left": {"upper_endpoint": "min"},
+    # The left arm drives its two rotation joints the other way round: measured on
+    # a pib5edu robot (192.168.1.186) whose arm orientation matches the digital
+    # twin. The velocity of that robot stays out of the seed.
+    "upper_arm_left_rotation": {
+        **MOTOR_PARAMETER_DEVIATIONS["upper_arm_left_rotation"],
+        "upper_endpoint": "min",
+    },
+    "lower_arm_left_rotation": {"upper_endpoint": "min"},
     "index_right_stretch": INVERTED_FINGER_MOTOR_PARAMETERS,
     "ring_right_stretch": INVERTED_FINGER_MOTOR_PARAMETERS,
     "pinky_right_stretch": INVERTED_FINGER_MOTOR_PARAMETERS,
