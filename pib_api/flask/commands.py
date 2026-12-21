@@ -49,10 +49,10 @@ from service.system_property_service import (
 )
 from service.version_service import read_app_version
 from default_pose_constants import (
-    STARTUP_POSITIONS,
     CALIBRATION_POSITIONS,
     STARTUP_POSE_NAME,
     CALIBRATION_POSE_NAME,
+    startup_positions_for,
 )
 from model.button_program_model import ButtonProgram
 from model.smart_home_device_model import SmartHomeDevice  # noqa: F401
@@ -846,6 +846,10 @@ def _backfill_motors_for_motorless_seed() -> None:
                     cal_pos = calibration_by_motor.get(startup_mp.motor_name)
                     if (
                         cal_pos == 0
+                        # Only the shoulder motors carried those legacy positions.
+                        # Fingers and the other joints are not part of that
+                        # migration and keep their seeded rest position.
+                        and startup_mp.motor_name.startswith("shoulder_")
                         and startup_mp.position in _LEGACY_STARTUP_SHOULDER_POSITIONS
                     ):
                         startup_mp.position = cal_pos
@@ -857,7 +861,7 @@ def _backfill_motors_for_motorless_seed() -> None:
 
     _upsert_motors(profile)
     for pose_name, defaults in (
-        (STARTUP_POSE_NAME, STARTUP_POSITIONS),
+        (STARTUP_POSE_NAME, startup_positions_for(variant)),
         (CALIBRATION_POSE_NAME, CALIBRATION_POSITIONS),
     ):
         pose = Pose.query.filter_by(name=pose_name).first()
@@ -888,9 +892,10 @@ def _create_default_poses(profile: HardwareProfile) -> None:
     db.session.add_all([startup_pose, calibration_pose])
     db.session.flush()
 
+    seeded_startup_positions = startup_positions_for(profile.variant)
     startup_positions = [
         MotorPosition(
-            position=STARTUP_POSITIONS.get(motor_name, 0),
+            position=seeded_startup_positions.get(motor_name, 0),
             motor_name=motor_name,
             pose_id=startup_pose.id,
         )
