@@ -143,6 +143,7 @@ def test_the_installer_wraps_every_step_and_ends_with_the_summary():
         ("Install pib Python packages", "install_pib_python_packages"),
         ("Put ~/.local/bin on PATH", "install_local_bin_path"),
         ("Install setup files", "move_setup_files"),
+        ("Install Cerebra desktop shortcut", "install_cerebra_desktop_shortcut"),
         ("Set up pib Marimo service", "setup_pib_marimo_service"),
         ("Install DB browser", "install_DBbrowser"),
         ("Install Tinkerforge", "install_tinkerforge"),
