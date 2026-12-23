@@ -10,7 +10,9 @@ its source is cut from setup-pib.sh and run under bash with stubs on PATH.
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -98,8 +100,9 @@ def test_the_shipped_drop_in_keeps_respeaker_capture_at_six_channels_without_dow
     assert "audio.rate = 16000" in text
     assert "channelmix.disable = true" in text
     assert "priority.session = 2500" in text
-    assert "respeaker|seeed|uac1" in text
     assert "audio_devices.py" in text
+    # PR-2087: the shipped patterns are POSIX regexes now (checked in detail below);
+    # the header comment may name the old (?i) form, the patterns must not use it.
 
 
 def test_the_drop_in_is_installed_into_the_users_wireplumber_config_dir(tmp_path):
@@ -164,3 +167,110 @@ def test_setup_installs_the_drop_in_after_the_volume_drop_in():
         'run_step "Set default output volume" set_default_output_volume ||'
     )
     assert volume < array_drop_in < set_volume
+
+
+# ---- the match patterns are POSIX regexes (PR-2087) ---------------------------------------
+
+AUDIO_DEVICES = (
+    REPO_ROOT
+    / "ros_packages"
+    / "voice_assistant"
+    / "voice_assistant"
+    / "audio_devices.py"
+)
+
+
+def _description_patterns() -> list[str]:
+    """Every description regex the shipped drop-in hands to WirePlumber.
+
+    WirePlumber reads HOCON, so the value is unescaped the way the engine sees it
+    (``uac1\\\\.0`` in the file is ``uac1\\.0`` as a regex).
+    """
+    text = DROP_IN.read_text(encoding="utf-8")
+    patterns = []
+    for name, value in re.findall(r'(\w[\w.]*) = "(~[^"]*)"', text):
+        if value.endswith(".*") and name.endswith("description"):
+            patterns.append(json.loads('"' + value[1:] + '"'))
+    assert patterns, text
+    return patterns
+
+
+def _respeaker_patterns() -> list[str]:
+    return [p for p in _description_patterns() if "Hh" not in p]
+
+
+def _hdmi_patterns() -> list[str]:
+    return [p for p in _description_patterns() if "Hh][Dd][Mm][Ii]" in p]
+
+
+def _posix_matches(pattern: str, description: str) -> bool:
+    """Match with the POSIX ERE engine required by the drop-in, not Python's re.
+
+    ``grep -E`` uses the same regex family as libc; exit 2 means the pattern did
+    not compile, which is the failure WirePlumber logged for the old (?i) form.
+    """
+    result = subprocess.run(
+        ["grep", "-E", "-q", "-e", pattern],
+        input=description + "\n",
+        capture_output=True,
+        check=False,
+        text=True,
+    )
+    assert result.returncode in (0, 1), f"{pattern!r} does not compile: {result.stderr}"
+    return result.returncode == 0
+
+
+def _hints() -> list[str]:
+    text = AUDIO_DEVICES.read_text(encoding="utf-8")
+    match = re.search(r"RESPEAKER_HINTS\s*=\s*\(([^)]*)\)", text)
+    assert match, "RESPEAKER_HINTS not found in audio_devices.py"
+    return [
+        hint.strip().strip("\"'") for hint in match.group(1).split(",") if hint.strip()
+    ]
+
+
+def test_every_description_pattern_compiles_with_the_posix_regex_engine():
+    patterns = _description_patterns()
+
+    assert len(patterns) == 4, patterns  # card + input + output + hdmi
+    for pattern in patterns:
+        assert "(?" not in pattern, pattern
+        assert not re.search(r"\\[dws]", pattern), pattern
+        # grep exits 2 when the pattern does not compile - the failure WirePlumber
+        # logged for the old (?i) form.
+        result = subprocess.run(
+            ["grep", "-E", "-q", "-e", pattern],
+            input="x\n",
+            capture_output=True,
+            check=False,
+            text=True,
+        )
+        assert result.returncode in (0, 1), f"{pattern!r}: {result.stderr}"
+
+
+def test_the_array_pattern_covers_every_hint_in_any_case():
+    """The hints in audio_devices.py decide the match in Python; the drop-in has to agree."""
+    hints = _hints()
+    assert "uac1.0" in hints and "respeaker" in hints
+
+    for hint in hints:
+        for pattern in _respeaker_patterns():
+            for casing in (hint, hint.upper(), hint.title()):
+                description = f"Some Device {casing} USB Audio"
+                assert _posix_matches(pattern, description), (pattern, description)
+
+
+def test_real_descriptions_match_the_rules_they_belong_to():
+    respeaker = "ReSpeaker Mic Array v2.0: USB Audio"
+    respeaker_card = "ReSpeaker 4 Mic Array (UAC1.0)"
+    hdmi = "Built-in Audio HDMI 0"
+
+    for pattern in _respeaker_patterns():
+        assert _posix_matches(pattern, respeaker), pattern
+        assert _posix_matches(pattern, respeaker_card), pattern
+        assert not _posix_matches(pattern, hdmi), pattern
+        assert not _posix_matches(pattern, "USB Audio Device"), pattern
+    for pattern in _hdmi_patterns():
+        assert _posix_matches(pattern, hdmi), pattern
+        assert _posix_matches(pattern, "hdmi audio"), pattern
+        assert not _posix_matches(pattern, respeaker), pattern

@@ -1433,9 +1433,85 @@ function move_setup_files() {
   cp "$BACKEND_DIR/setup/setup_files/pib-eyes-animated.gif" "$HOME/Desktop/pib-eyes-animated.gif" || return 1
   print SUCCESS "Moved animated eyes to Desktop"
 
-  # Add HTML that opens Cerebra + Database to the Desktop
-  printf '<meta content="0; url=http://localhost" http-equiv=refresh>' > "$HOME/Desktop/Cerebra.html"
+  # Add HTML that opens the Database to the Desktop (Cerebra is a desktop entry, see
+  # install_cerebra_desktop_shortcut).
   printf '<meta content="0; url=http://localhost:8000" http-equiv=refresh>' > "$HOME/Desktop/pib_data.html"
+}
+
+# ---- Cerebra desktop shortcut (PR-2449) --------------------------------------------------------
+# PCManFM shows an "Execute File" prompt for a Type=Application desktop entry, even with mode 755
+# (measured on a robot), so the Cerebra shortcut is a non-executable Type=Link on a pib-cerebra://
+# URL. The scheme carries the click: the handler pib-cerebra.desktop calls the launcher
+# /usr/local/bin/pib-cerebra with %u, which maps the URI to http://localhost and starts Chromium in
+# app mode (--app, --start-maximized) on a profile of its own. ~/Desktop/Cerebra.html from older
+# setups is removed in the same step - two icons for one app is one too many.
+# PIB_CHROMIUM_BIN and PIB_CEREBRA_LAUNCHER_TARGET let the unit tests point the browser check and
+# the launcher link at stubs instead of /usr/local/bin.
+function install_cerebra_desktop_shortcut() {
+  local chromium_bin="${PIB_CHROMIUM_BIN:-chromium}"
+  local launcher_source="$BACKEND_DIR/setup/pib-cerebra-launcher.sh"
+  local launcher_target="${PIB_CEREBRA_LAUNCHER_TARGET:-/usr/local/bin/pib-cerebra}"
+  local shortcut="$HOME/Desktop/Cerebra.desktop"
+  local handler_dir="$HOME/.local/share/applications"
+  local handler="$handler_dir/pib-cerebra.desktop"
+
+  require_nonempty HOME BACKEND_DIR || return 1
+  mkdir -p "$HOME/Desktop" || return 1
+
+  # Without a browser the app-mode shortcut would open nothing. Fall back to the HTML page and say
+  # so, instead of leaving the desktop without any Cerebra entry.
+  if ! command_exists "$chromium_bin"; then
+    print ERROR "Chromium is not installed (${chromium_bin}); the Cerebra shortcut stays an HTML page"
+    printf '<meta content="0; url=http://localhost" http-equiv=refresh>' > "$HOME/Desktop/Cerebra.html" || return 1
+    return 1
+  fi
+
+  if [ ! -f "$launcher_source" ]; then
+    print ERROR "$launcher_source not found"
+    return 1
+  fi
+
+  sudo chmod 755 "$launcher_source" || return 1
+  # -sfn: a second setup run replaces the link instead of failing or nesting it.
+  if ! sudo ln -sfn "$launcher_source" "$launcher_target"; then
+    print ERROR "could not link ${launcher_target} to ${launcher_source}"
+    return 1
+  fi
+
+  mkdir -p "$handler_dir" || return 1
+  rm -f "$HOME/Desktop/Cerebra.html" || return 1
+
+  printf '%s\n' \
+    "[Desktop Entry]" \
+    "Type=Link" \
+    "Name=Cerebra" \
+    "URL=pib-cerebra://open" \
+    "Icon=web-browser" >"$shortcut" || return 1
+
+  printf '%s\n' \
+    "[Desktop Entry]" \
+    "Type=Application" \
+    "Name=Cerebra" \
+    "Exec=${launcher_target} %u" \
+    "Icon=web-browser" \
+    "Terminal=false" \
+    "NoDisplay=true" \
+    "MimeType=x-scheme-handler/pib-cerebra;" >"$handler" || return 1
+
+  if command_exists update-desktop-database; then
+    update-desktop-database "$handler_dir" 2>/dev/null || true
+  fi
+
+  if command_exists xdg-mime; then
+    if ! xdg-mime default pib-cerebra.desktop x-scheme-handler/pib-cerebra; then
+      print ERROR "could not register x-scheme-handler/pib-cerebra to pib-cerebra.desktop"
+      return 1
+    fi
+  else
+    print WARN "xdg-mime is missing; x-scheme-handler/pib-cerebra is not registered"
+  fi
+
+  print SUCCESS "Installed the Cerebra desktop shortcut and its pib-cerebra:// handler"
 }
 
 function install_DBbrowser() {
@@ -2366,6 +2442,8 @@ if is_supported_raspbian && [ "$DIST_VERSION" = "trixie" ]; then
   run_step "Install ROS 2 Jazzy" source "$SETUP_INSTALLATION_DIR/ros_jazzy_install.sh" || abort_setup "failed to install ROS 2 Jazzy"
 fi
 run_step "Install setup files" move_setup_files || print ERROR "failed to move setup files"
+run_step "Install Cerebra desktop shortcut" install_cerebra_desktop_shortcut ||
+  print ERROR "failed to install the Cerebra desktop shortcut"
 run_step "Set up pib Marimo service" setup_pib_marimo_service || print ERROR "failed to setup pib marimo service"
 run_step "Install DB browser" install_DBbrowser || print ERROR "failed to install DB browser"
 run_step "Install Tinkerforge" install_tinkerforge || print ERROR "failed to install tinkerforge"

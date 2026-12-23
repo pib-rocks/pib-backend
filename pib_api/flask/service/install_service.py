@@ -423,6 +423,35 @@ def _apply_database_install() -> dict[str, Any]:
             db.session.remove()
 
 
+def _stamp_bundle_variant(bundle_root: str, variant: str) -> None:
+    """Record the hardware variant a bundle is installed for in its version.json.
+
+    A variant can be served by another variant's bundle - pib4edu installs the
+    pib5edu model because the two are the same robot apart from the number of Servo
+    Bricklets - so version.json would keep naming the bundle's variant. The installed
+    copy names the variant it serves and keeps the bundle it came from as
+    ``assetVariant``. Nothing verifies version.json against itself: ``sha256`` covers
+    model.json and mapping.json only.
+    """
+    path = os.path.join(bundle_root, _PROVENANCE_VERSION)
+    try:
+        with open(path, encoding="utf-8") as handle:
+            document = json.load(handle)
+    except (OSError, json.JSONDecodeError):
+        return
+    if not isinstance(document, dict):
+        return
+    asset_variant = document.get("variant")
+    if asset_variant == variant:
+        return
+    if isinstance(asset_variant, str) and asset_variant:
+        document["assetVariant"] = asset_variant
+    document["variant"] = variant
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(document, handle, indent=2, sort_keys=False)
+        handle.write("\n")
+
+
 def install_bundle(
     zip_path: str,
     dest_root: str,
@@ -464,6 +493,7 @@ def install_bundle(
     try:
         bundle_root = _extract(zip_path, staging)
         summary = validate_bundle(bundle_root, catalogue_path)
+        _stamp_bundle_variant(bundle_root, variant)
         had_previous = _swap_in(bundle_root, dest, previous)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)

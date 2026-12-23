@@ -7,3 +7,5 @@ v0.15.2
 # that variant yet, and install_robot_model.sh then refuses to install it.
 pib5advanced=868554fd387665525e91600db945b6a4ab4ce206ecd808324641bd7be021bd0e
 pib5edu=03b87d13a44baad1e92ede396e37535a1dfd46172f320fb1a722e9522b1944ba
+# pib4edu installs the pib5edu bundle (same shell, same joints; only the number of Servo Bricklets differs),
+# so it has no pin line of its own: install_robot_model.sh resolves it through BUNDLE_VARIANT_ALIASES.

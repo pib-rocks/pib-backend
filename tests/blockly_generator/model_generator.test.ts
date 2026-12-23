@@ -354,7 +354,8 @@ assert_native_limits(names, rads)
 assert "elbow_left" in by_name
 assert "thumb_left_stretch" in by_name
 assert abs(by_name["elbow_left"] - (math.pi / 4.0 + 2500.0 * cdeg_to_rad_expected)) < 1e-6
-assert abs(by_name["lower_arm_left_rotation"] - 9000.0 * cdeg_to_rad_expected) < 1e-6
+assert abs(by_name["lower_arm_left_rotation"] - (-9000.0 * cdeg_to_rad_expected)) < 1e-6
+assert by_name["upper_arm_left_rotation"] < 0.0, by_name["upper_arm_left_rotation"]
 assert abs(by_name["index_left_stretch"] - 0.5 * 1.5708) < 1e-6
 assert abs(by_name["thumb_left_stretch"] - 0.5 * 1.5708) < 1e-6
 assert abs(by_name["thumb_left_opposition"] - 0.5 * 2.0944) < 1e-6

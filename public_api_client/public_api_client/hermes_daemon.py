@@ -849,7 +849,13 @@ def ensure_profile_home(
                 # that forwards **kwargs (or a test double) gets everything.
                 factory_kwargs = {
                     "name": profile_name,
-                    "clone_from": None,
+                    # Name the base home: Hermes clones from the ACTIVE profile when
+                    # clone_from is None, and while this runs the active Hermes home is
+                    # the profile being created (hermes_home_scope), so the clone asked
+                    # for a source that does not exist yet - "Source profile 'active'
+                    # does not exist at <profile_dir>" on every warm-up and first turn
+                    # of a personality that had no profile yet (PR-2461).
+                    "clone_from": "default",
                     "clone_all": False,
                     "clone_config": True,
                     "no_alias": True,

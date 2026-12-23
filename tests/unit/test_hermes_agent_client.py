@@ -1,6 +1,8 @@
 from public_api_client import turn_failure
 from public_api_client.turn_failure import failure_sentence
+import public_api_client.hermes_agent_client as client
 from public_api_client.hermes_agent_client import (
+    PIB_MCP_SERVER,
     DEFAULT_REASONING_EFFORT,
     FALLBACK_REPLY,
     PIB_CLOUD_PROVIDER,
@@ -1069,3 +1071,86 @@ def test_run_turn_speaks_the_daemon_reason_when_the_agent_cannot_start(monkeypat
     assert reply == "subprocess sentence"
     # The trace carries the cause, not the transport class.
     assert seen == ["hermes_home_read_only"]
+
+
+# --- PR-2461: a Hermes config v60 profile names its model in a block, not a string
+
+
+HERMES_MODEL_BLOCK = {
+    "default": "anthropic/claude-opus-4.6",
+    "provider": "auto",
+    "base_url": "https://openrouter.ai/api/v1",
+}
+
+
+def test_a_v60_model_block_does_not_break_the_provider_capability_check():
+    """Measured on .126: the seeded Eva profile carries ``model: {default, provider,
+    base_url}`` and the pre-warm died with "'dict' object has no attribute 'strip'"
+    inside provider_capability_key - after the profile itself was created fine.
+    """
+    clear_provider_refused_fields_cache()
+    cfg = {
+        "model": dict(HERMES_MODEL_BLOCK),
+        "agent": {"reasoning_effort": "high"},
+    }
+
+    assert apply_provider_capability_cache_to_cfg(cfg) is False
+    assert cfg["model"] == HERMES_MODEL_BLOCK
+
+
+def test_a_refused_field_is_still_dropped_when_the_model_is_a_block():
+    """The block shape must not cost the capability cache its effect.
+
+    The cache key needs the model id; the route comes from the caller here, because a
+    v60 profile keeps provider and base_url inside the model block (PR-2461).
+    """
+    clear_provider_refused_fields_cache()
+    record_provider_refused_fields(
+        "openrouter",
+        "https://openrouter.ai/api/v1",
+        "anthropic/claude-opus-4.6",
+        "reasoning_effort",
+    )
+    cfg = {"model": dict(HERMES_MODEL_BLOCK), "agent": {"reasoning_effort": "high"}}
+
+    changed = apply_provider_capability_cache_to_cfg(
+        cfg,
+        provider="openrouter",
+        base_url="https://openrouter.ai/api/v1",
+    )
+
+    assert changed is True
+    assert "reasoning_effort" not in cfg["agent"]
+
+
+def test_profile_hermes_settings_read_the_model_id_from_a_block(tmp_path):
+    (tmp_path / "config.yaml").write_text(
+        yaml.safe_dump({"model": dict(HERMES_MODEL_BLOCK)}), encoding="utf-8"
+    )
+
+    model, _provider, _base_url, _env = client.profile_hermes_settings(str(tmp_path))
+
+    assert model == "anthropic/claude-opus-4.6"
+
+
+def test_model_id_from_config_accepts_both_shapes():
+    assert client.model_id_from_config("gemini-3.8-flash") == "gemini-3.8-flash"
+    assert (
+        client.model_id_from_config(dict(HERMES_MODEL_BLOCK))
+        == "anthropic/claude-opus-4.6"
+    )
+    assert client.model_id_from_config({"name": "gpt-5"}) == "gpt-5"
+    assert client.model_id_from_config({}) == ""
+    assert client.model_id_from_config(None) == ""
+
+
+def test_ensure_mcp_servers_pib_survives_a_v60_model_block(tmp_path):
+    """The path that failed on .126: provisioning writes mcp_servers over the config."""
+    (tmp_path / "config.yaml").write_text(
+        yaml.safe_dump({"model": dict(HERMES_MODEL_BLOCK)}), encoding="utf-8"
+    )
+
+    _ensure_mcp_servers_pib(str(tmp_path))
+
+    cfg = yaml.safe_load((tmp_path / "config.yaml").read_text(encoding="utf-8"))
+    assert cfg["mcp_servers"]["pib"] == PIB_MCP_SERVER
