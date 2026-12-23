@@ -108,12 +108,10 @@ def test_rgb_button_controller_ids_are_variant_specific():
 def test_edu_profiles_share_motor_parameters():
     """Defaults stay one shared object. Deviations sharing was narrowed on purpose.
 
-    pib5edu extends the shared deviations. Six of the eight inverted finger motors
-    already have a finger entry there, so those entries are replaced;
-    elbow_left, shoulder_vertical_left, shoulder_horizontal_left and
-    lower_arm_left_rotation are the new keys. upper_arm_left_rotation already has a
-    shared velocity entry that pib5edu extends with the measured endpoint. The motors
-    whose deviation object differs are exactly the eleven inverted ones.
+    pib5edu extends the shared deviations in one place only: six of its twelve finger
+    motors drive the other way round and replace the shared finger entry. The arm
+    directions (left shoulder, elbow and both rotation joints) live in the shared
+    deviations, because the pib4edu arm drives exactly the same way.
     """
     pib4_profile = get_profile("pib4edu")
     pib5_profile = get_profile("pib5edu")
@@ -132,13 +130,13 @@ def test_edu_profiles_share_motor_parameters():
         "ring_left_stretch",
         "pinky_left_stretch",
     }
-    inverted_motors = {
-        "elbow_left",
-        "shoulder_vertical_left",
-        "shoulder_horizontal_left",
+    left_arm_motors = {
         "upper_arm_left_rotation",
         "lower_arm_left_rotation",
-    } | inverted_finger_motors
+        "shoulder_vertical_left",
+        "shoulder_horizontal_left",
+        "elbow_left",
+    }
     non_inverted_fingers = {
         "thumb_right_opposition",
         "thumb_right_stretch",
@@ -150,36 +148,26 @@ def test_edu_profiles_share_motor_parameters():
 
     assert shared_deviations is MOTOR_PARAMETER_DEVIATIONS
     assert pib5_deviations is not shared_deviations
-    assert set(shared_deviations) < set(pib5_deviations)
+    assert set(shared_deviations) == set(pib5_deviations)
 
-    extra_keys = set(pib5_deviations) - set(shared_deviations)
     replaced_keys = {
         name
         for name in shared_deviations
         if pib5_deviations[name] is not shared_deviations[name]
     }
-    assert extra_keys == {
-        "elbow_left",
-        "shoulder_vertical_left",
-        "shoulder_horizontal_left",
-        "lower_arm_left_rotation",
-    }
-    assert replaced_keys == inverted_finger_motors | {"upper_arm_left_rotation"}
-    assert extra_keys | replaced_keys == inverted_motors
+    assert replaced_keys == inverted_finger_motors
 
-    for name in extra_keys:
-        assert pib5_deviations[name] == {"upper_endpoint": "min"}
     for name in inverted_finger_motors:
         assert pib5_deviations[name] is INVERTED_FINGER_MOTOR_PARAMETERS
         assert shared_deviations[name] is FINGER_MOTOR_PARAMETERS
         for key, value in FINGER_MOTOR_PARAMETERS.items():
             assert pib5_deviations[name][key] == value
-    assert pib5_deviations["upper_arm_left_rotation"] == {
-        **shared_deviations["upper_arm_left_rotation"],
-        "upper_endpoint": "min",
-    }
+    for name in left_arm_motors:
+        # shared by pib4edu and pib5edu, so their arms turn the same way
+        assert shared_deviations[name]["upper_endpoint"] == "min"
+        assert pib5_deviations[name] is shared_deviations[name]
     # the 99194 velocity of the measured robot stays out of the seed
-    assert pib5_deviations["upper_arm_left_rotation"]["velocity"] == 10000
+    assert shared_deviations["upper_arm_left_rotation"]["velocity"] == 10000
     for name in non_inverted_fingers:
         assert shared_deviations[name] is FINGER_MOTOR_PARAMETERS
         assert pib5_deviations[name] is FINGER_MOTOR_PARAMETERS
@@ -205,16 +193,22 @@ def test_seed_profiles_use_upper_endpoint_not_invert():
 
 
 #: Direction of the eleven motors that drive their positive end towards the
-#: rotation-range minimum on pib5edu, measured on 192.168.1.186 (2026-12-21 via
-#: GET /motor and the motor table). A fresh install has to drive the same way, so
-#: the seed and this list must not drift apart: change one only together with a new
-#: measurement on the hardware.
-PIB5EDU_MEASURED_MIN_ENDPOINTS = {
+#: rotation-range minimum on the educational variants, measured on the pib5edu robot
+#: 192.168.1.186 (2026-12-21 via GET /motor and the motor table). pib4edu and pib5edu
+#: share the arm directions (identical shell, only the number of Servo Bricklets
+#: differs), so both seeds have to resolve to this set. A fresh install has to drive
+#: the same way, so the seed and this list must not drift apart: change one only
+#: together with a new measurement on the hardware.
+EDU_ARM_MIN_ENDPOINTS = {
     "elbow_left",
     "shoulder_vertical_left",
     "shoulder_horizontal_left",
     "upper_arm_left_rotation",
     "lower_arm_left_rotation",
+}
+
+#: The six finger motors that only pib5edu drives towards the minimum.
+PIB5EDU_INVERTED_FINGER_MIN_ENDPOINTS = {
     "index_right_stretch",
     "ring_right_stretch",
     "pinky_right_stretch",
@@ -223,21 +217,25 @@ PIB5EDU_MEASURED_MIN_ENDPOINTS = {
     "pinky_left_stretch",
 }
 
+EDU_MEASURED_MIN_ENDPOINTS = {
+    "pib4edu": EDU_ARM_MIN_ENDPOINTS,
+    "pib5edu": EDU_ARM_MIN_ENDPOINTS | PIB5EDU_INVERTED_FINGER_MIN_ENDPOINTS,
+}
 
-def test_pib5edu_seed_matches_the_measured_drive_directions():
-    from seed_profiles import pib5edu
 
-    profile = get_profile("pib5edu")
+@pytest.mark.parametrize("variant", ["pib4edu", "pib5edu"])
+def test_the_edu_seed_matches_the_measured_drive_directions(variant):
+    profile = get_profile(variant)
     defaults = profile.motor_parameter_defaults
     resolved = {
         name: profile.motor_parameter_deviations.get(name, defaults).get(
             "upper_endpoint", defaults["upper_endpoint"]
         )
-        for name in pib5edu.MOTOR_MAPPING
+        for name in profile.motor_mapping
     }
     assert len(resolved) == 26
     driven_to_min = {name for name, value in resolved.items() if value == "min"}
-    assert driven_to_min == PIB5EDU_MEASURED_MIN_ENDPOINTS
+    assert driven_to_min == EDU_MEASURED_MIN_ENDPOINTS[variant]
 
 
 #: Direction of the twelve motors that drive their positive end towards the
