@@ -43,7 +43,13 @@ HARDWARE_VARIANT_FILE="${PIB_HARDWARE_VARIANT_FILE:-/etc/pib_hardware_variant}"
 SKIP_DB="${PIB_ROBOT_MODEL_SKIP_DB:-0}"
 # The variants a release publishes a native bundle for; every other variant keeps the
 # legacy single-directory model.
-NATIVE_VARIANTS="pib5advanced pib5edu"
+NATIVE_VARIANTS="pib4edu pib5advanced pib5edu"
+# One release bundle can serve two hardware variants: pib4edu and pib5edu are the same
+# robot apart from the number of Servo Bricklets (3 vs 4) - same shell, same 26 driven
+# joints, same drive directions - so a pib4edu robot installs the pib5edu bundle into
+# its own directory; only the motor mapping in the database differs. Format:
+# <hardware variant>=<bundle variant>.
+BUNDLE_VARIANT_ALIASES="pib4edu=pib5edu"
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TOOLS_DIR="${REPO_DIR}/tools"
@@ -134,6 +140,21 @@ is_native_variant() {
         *" $1 "*) return 0 ;;
         *) return 1 ;;
     esac
+}
+
+# The variant whose bundle a hardware variant installs: itself unless aliased.
+bundle_variant_for() {
+    local variant="$1"
+    local alias
+    for alias in ${BUNDLE_VARIANT_ALIASES//,/ }; do
+        case "$alias" in
+            "$variant"=*)
+                printf '%s' "${alias#*=}"
+                return 0
+                ;;
+        esac
+    done
+    printf '%s' "$variant"
 }
 
 # The sha256 pinned for one variant in robot_model_version.txt (<variant>=<sha256>).
@@ -340,7 +361,8 @@ VARIANT="$(resolve_variant)"
 
 if is_native_variant "$VARIANT"; then
     MODEL_KIND="native"
-    ASSET="robot-model-${TAG}-${VARIANT}.zip"
+    BUNDLE_VARIANT="$(bundle_variant_for "$VARIANT")"
+    ASSET="robot-model-${TAG}-${BUNDLE_VARIANT}.zip"
     HOST_VERSION_FILE="${DEST}/${VARIANT}/version.json"
     CONTAINER_VERSION_FILE="${DEST_IN_CONTAINER}/${VARIANT}/version.json"
     TARGET_DIR="${DEST}/${VARIANT}"
@@ -354,6 +376,9 @@ fi
 URL="${PIB_ROBOT_MODEL_URL:-https://github.com/pib-rocks/pib-3d/releases/download/${TAG}/${ASSET}}"
 
 log "hardware variant '${VARIANT:-unknown}' uses the ${MODEL_KIND} model ${ASSET}"
+if [ -n "${BUNDLE_VARIANT:-}" ] && [ "${BUNDLE_VARIANT}" != "${VARIANT}" ]; then
+    log "hardware variant ${VARIANT} shares the ${BUNDLE_VARIANT} bundle (same shell, same joints); it is installed into ${TARGET_DIR}"
+fi
 
 current="$(installed_version "$HOST_VERSION_FILE" "$CONTAINER_VERSION_FILE")"
 if [ "$current" = "$TAG" ]; then
@@ -364,11 +389,11 @@ fi
 if [ "$MODEL_KIND" = "native" ]; then
     if [ -n "${PIB_ROBOT_MODEL_SHA256:-}" ]; then
         SHA256="$PIB_ROBOT_MODEL_SHA256"
-    elif SHA256="$(pin_sha256_for_variant "$VARIANT")" && [ -n "$SHA256" ]; then
+    elif SHA256="$(pin_sha256_for_variant "$BUNDLE_VARIANT")" && [ -n "$SHA256" ]; then
         :
     else
         SHA256=""
-        log "no sha256 pinned for variant ${VARIANT} in ${PIN_FILE} (expected a '${VARIANT}=<sha256>' line) and PIB_ROBOT_MODEL_SHA256 is unset - refusing to install an unverified ${ASSET}"
+        log "no sha256 pinned for variant ${BUNDLE_VARIANT} in ${PIN_FILE} (expected a '${BUNDLE_VARIANT}=<sha256>' line) and PIB_ROBOT_MODEL_SHA256 is unset - refusing to install an unverified ${ASSET}"
         exit 1
     fi
 else

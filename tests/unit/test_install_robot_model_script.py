@@ -173,10 +173,58 @@ def test_legacy_variant_uses_root_layout(
     dest = tmp_path / "robot-model"
     url = f"{release_server['base_url']}/robot-model-v0.99.0-test.zip"
 
-    res = _run_installer(pin_file=pin_file, dest=dest, variant="pib4edu", url=url)
+    res = _run_installer(pin_file=pin_file, dest=dest, variant="pib5museum", url=url)
     assert res.returncode == 0, res.stdout + res.stderr
     assert (dest / "version.json").is_file()
     assert (dest / "mapping.json").is_file()
+
+
+def test_pib4edu_installs_the_pib5edu_bundle_into_its_own_directory(
+    tmp_path: Path, release_server: dict[str, str]
+):
+    """pib4edu and pib5edu are the same robot apart from the number of Servo Bricklets.
+
+    The release ships a native bundle for pib5edu only, so pib4edu resolves through
+    BUNDLE_VARIANT_ALIASES: same asset, own directory and the hardware variant in the
+    installed version.json.
+    """
+    pin_file = _write_pin_file(
+        tmp_path / "robot_model_version.txt",
+        tag="v0.99.0-test",
+        legacy=release_server["legacy_sha"],
+        adv=release_server["adv_sha"],
+        edu=release_server["edu_sha"],
+    )
+    dest = tmp_path / "robot-model"
+    url = f"{release_server['base_url']}/robot-model-v0.99.0-test-pib5edu.zip"
+
+    res = _run_installer(pin_file=pin_file, dest=dest, variant="pib4edu", url=url)
+
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "shares the pib5edu bundle" in res.stdout
+    installed = json.loads((dest / "pib4edu" / "version.json").read_text())
+    assert installed["variant"] == "pib4edu"
+    assert installed["assetVariant"] == "pib5edu"
+    assert not (dest / "version.json").exists()
+    assert not (dest / "pib4edu" / "mapping.json").exists()
+    assert (dest / "pib4edu" / "model.json").is_file()
+
+
+def test_the_alias_variants_are_native_and_named_in_the_script():
+    text = SCRIPT.read_text(encoding="utf-8")
+
+    assert "pib4edu" in text.split("NATIVE_VARIANTS=")[1].splitlines()[0]
+    assert 'BUNDLE_VARIANT_ALIASES="pib4edu=pib5edu"' in text
+    assert "bundle_variant_for" in text
+
+
+def test_the_shipped_pin_file_pins_the_bundle_every_native_variant_uses():
+    """pib4edu has no pin line of its own; it must resolve to pib5edu's asset."""
+    pins = (REPO_ROOT / "robot_model_version.txt").read_text(encoding="utf-8")
+    assert "pib5edu=" in pins and "pib5advanced=" in pins
+    assert "pib4edu=" not in pins
+    aliases = SCRIPT.read_text(encoding="utf-8").split("BUNDLE_VARIANT_ALIASES=")[1]
+    assert "pib4edu=pib5edu" in aliases.splitlines()[0]
 
 
 def test_missing_native_pin_refuses_before_download(tmp_path: Path):
