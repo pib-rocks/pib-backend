@@ -19,7 +19,7 @@ import re
 import subprocess
 import threading
 import time
-from typing import Callable, Iterator, Optional
+from typing import Any, Callable, Iterator, Optional
 
 import yaml
 from pib_hermes_config import (
@@ -355,6 +355,25 @@ def _route_base_url_from_cfg(cfg: dict, provider: str) -> Optional[str]:
     return None
 
 
+def model_id_from_config(model_value: Any) -> str:
+    """The model id a profile names, whichever shape its config.yaml uses.
+
+    Hermes config v60 keeps the model as a block (``model.default`` plus provider and
+    base_url inside it); an older profile names it as a plain string. A dict reached
+    ``provider_capability_key`` and died on ``.strip()``, which took the pre-warm and
+    the first Smart Chat turn of every seeded personality down (PR-2461 on .126).
+    """
+    if isinstance(model_value, dict):
+        for key in ("default", "name", "id", "model"):
+            candidate = model_value.get(key)
+            if isinstance(candidate, str) and candidate.strip():
+                return candidate.strip()
+        return ""
+    if isinstance(model_value, str):
+        return model_value.strip()
+    return ""
+
+
 def apply_provider_capability_cache_to_cfg(
     cfg: dict,
     *,
@@ -364,7 +383,7 @@ def apply_provider_capability_cache_to_cfg(
 ) -> bool:
     """Strip refused fields from the profile mapping. Returns whether cfg changed."""
     resolved_provider = provider or cfg.get("provider") or ""
-    resolved_model = model or cfg.get("model") or ""
+    resolved_model = model or model_id_from_config(cfg.get("model"))
     resolved_base = base_url or _route_base_url_from_cfg(cfg, resolved_provider)
     agent = cfg.get("agent")
     if not isinstance(agent, dict):
@@ -567,7 +586,7 @@ def profile_hermes_settings(
     """
     directory = profile_dir or _current_hermes_home()
     cfg = _load_config_mapping(os.path.join(directory, CONFIG_FILENAME))
-    model = cfg.get("model") or DEFAULT_HERMES_MODEL
+    model = model_id_from_config(cfg.get("model")) or DEFAULT_HERMES_MODEL
     provider = cfg.get("provider") or DEFAULT_HERMES_PROVIDER
     providers = cfg.get(PROVIDERS_CONFIG_KEY)
     entry = providers.get(provider) if isinstance(providers, dict) else None
@@ -948,9 +967,10 @@ def _ensure_mcp_servers_pib(
     # the pinned default. The chat-time repair path must not clobber what the
     # backend already wrote.
     instructed = bool(model or provider)
-    desired_model = model or cfg.get("model") or DEFAULT_HERMES_MODEL
+    configured_model = model_id_from_config(cfg.get("model"))
+    desired_model = model or configured_model or DEFAULT_HERMES_MODEL
     desired_provider = provider or cfg.get("provider") or DEFAULT_HERMES_PROVIDER
-    if instructed or (not cfg.get("model") and not cfg.get("provider")):
+    if instructed or (not configured_model and not cfg.get("provider")):
         if cfg.get("model") != desired_model:
             cfg["model"] = desired_model
             changed = True
