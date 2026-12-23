@@ -570,9 +570,10 @@ class FeetechStSerialActuator:
 
         position = int(round(position))
         centideg = position * self.direction_sign
-        ticks = centideg_to_ticks(
-            float(centideg), self.rotation_range_min, self.rotation_range_max
-        )
+        range_min, range_max = self.rotation_range_min, self.rotation_range_max
+        if self.direction_sign == -1:
+            range_min, range_max = -range_max, -range_min
+        ticks = centideg_to_ticks(float(centideg), range_min, range_max)
         if speed is None or acc is None:
             default_speed, default_acc = self._resolve_speed_and_acc()
             speed = default_speed if speed is None else int(speed)

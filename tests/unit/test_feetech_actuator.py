@@ -436,6 +436,49 @@ def test_feetech_drive_sign_matches_legacy_invert(
     assert actuator._pk.writes[-1][1] == expected_ticks
 
 
+@pytest.mark.parametrize(
+    ("upper_endpoint", "position", "is_valid"),
+    [
+        ("max", -4500, True),
+        ("max", 9000, True),
+        ("max", -4501, False),
+        ("max", 9001, False),
+        ("min", -4500, True),
+        ("min", 9000, True),
+        ("min", -4501, False),
+        ("min", 9001, False),
+    ],
+)
+def test_feetech_set_position_validates_direction_transformed_asymmetric_limits(
+    monkeypatch, upper_endpoint, position, is_valid
+):
+    ft_mod, act_mod = _load_modules()
+    from pib_motors.feetech_actuator import centideg_to_ticks
+
+    monkeypatch.setattr(ft_mod, "PortHandler", FakePortHandler)
+    monkeypatch.setattr(ft_mod, "sts", lambda ph: FakeStsPacketHandler(ph))
+    ft_mod._port_cache.clear()
+
+    actuator = act_mod.create_actuator(
+        "feetech_st_serial", 18, "WS-ARM", upper_endpoint
+    )
+    actuator.rotation_range_min = -4500
+    actuator.rotation_range_max = 9000
+
+    if not is_valid:
+        with pytest.raises(ValueError, match="outside allowed range"):
+            actuator.set_position(position)
+        return
+
+    assert actuator.set_position(position) is True
+    transformed_position = position * actuator.direction_sign
+    transformed_min = -9000 if actuator.direction_sign == -1 else -4500
+    transformed_max = 4500 if actuator.direction_sign == -1 else 9000
+    assert actuator._pk.writes[-1][1] == centideg_to_ticks(
+        transformed_position, transformed_min, transformed_max
+    )
+
+
 def test_feetech_actuator_custom_velocity_and_acceleration_in_write_pos_ex(
     monkeypatch,
 ):
