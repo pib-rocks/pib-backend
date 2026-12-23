@@ -76,6 +76,13 @@ def seed_db() -> None:
         _ensure_cerebra_fullscreen_button_program()
         _reconcile_model_catalogue()
         _backfill_motors_for_motorless_seed()
+        # A database seeded before a variant joined the joint model has no binding
+        # rows for it, and that robot's motors reject every joint command. The seed
+        # restores the release data and keeps a calibration the robot measured. A
+        # JointCatalogueError is left to propagate: a broken release has to fail the
+        # start loudly instead of leaving the robot without joints.
+        seed_joint_data(db.session)
+        db.session.commit()
         print("Seeding database failed - database already contains data.")
         return
     variant, source = resolve_variant_and_source()

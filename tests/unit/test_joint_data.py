@@ -70,7 +70,7 @@ def test_the_catalogue_holds_the_26_release_joints():
     assert {"elbow_left", "elbow_right", "wrist_left", "wrist_right"} <= set(keys)
 
 
-def test_the_catalogue_matches_the_motor_mapping_of_both_variants():
+def test_the_catalogue_matches_the_motor_mapping_of_every_joint_variant():
     keys = {entry["key"] for entry in load_catalogue()}
 
     for variant in JOINT_DATA_VARIANTS:
@@ -268,10 +268,10 @@ def test_the_nominal_zero_offsets_are_per_joint_family(app_ctx):
 # --- the variant binding --------------------------------------------------
 
 
-def test_both_variants_get_26_bindings(app_ctx):
+def test_every_joint_variant_gets_26_bindings(app_ctx):
     for variant in JOINT_DATA_VARIANTS:
         assert _variant_count(variant) == 26, variant
-    assert VariantBinding.query.count() == 52
+    assert VariantBinding.query.count() == 26 * len(JOINT_DATA_VARIANTS)
 
 
 def test_an_advanced_binding_names_its_serial_motor(app_ctx):
@@ -437,10 +437,10 @@ def test_a_reseed_writes_no_duplicate_rows(app_ctx):
     db.session.commit()
 
     assert first["definitions"] == {"created": 0, "updated": 26}
-    assert first["bindings"] == {"created": 0, "updated": 52}
+    assert first["bindings"] == {"created": 0, "updated": 78}
     assert second == first
     assert JointDefinition.query.count() == 26
-    assert VariantBinding.query.count() == 52
+    assert VariantBinding.query.count() == 78
     assert JointCalibration.query.count() == 26
 
 
@@ -462,8 +462,42 @@ def test_the_service_does_not_commit(app_ctx):
 def test_seed_db_creates_the_joint_data(app_ctx):
     """The shared fixture already seeded through the CLI."""
     assert JointDefinition.query.count() == 26
-    assert VariantBinding.query.count() == 52
+    assert VariantBinding.query.count() == 78
     assert JointCalibration.query.count() == 26
+
+
+def test_seed_db_repairs_a_variant_added_after_the_database_was_seeded(app_ctx):
+    """A pib4edu robot seeded by an older image gains its bindings on restart.
+
+    Such a database holds the joint data of pib5advanced and pib5edu only, so the
+    motor node has no table to convert a stored position and rejects every joint
+    command. The repair branch of ``seed_db`` runs on every container start and
+    has to restore the missing bindings without losing the measured calibration.
+    """
+    from click.testing import CliRunner
+
+    from commands import seed_db
+
+    VariantBinding.query.filter_by(variant="pib4edu").delete()
+    calibration = db.session.get(JointCalibration, "elbow_left")
+    calibration.offset_rad = 0.1
+    calibration.direction = -1
+    db.session.commit()
+    assert _variant_count("pib4edu") == 0
+    assert VariantBinding.query.count() == 52
+
+    result = CliRunner().invoke(seed_db, [])
+
+    assert result.exit_code == 0, result.output
+    db.session.expire_all()
+    assert _variant_count("pib4edu") == 26
+    assert VariantBinding.query.count() == 26 * len(JOINT_DATA_VARIANTS)
+    # The pib4edu binding names the servo the profile drives the joint with.
+    binding = _binding("pib4edu", "elbow_left")
+    assert (binding.controller_number, binding.motor_id) == (3, 8)
+    kept = db.session.get(JointCalibration, "elbow_left")
+    assert kept.offset_rad == 0.1
+    assert kept.direction == -1
 
 
 def test_the_seed_joints_command_restores_an_existing_database(app_ctx):

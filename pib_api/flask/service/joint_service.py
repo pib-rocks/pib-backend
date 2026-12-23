@@ -27,9 +27,10 @@ CATALOGUE_PATH = Path(__file__).resolve().parents[1] / "joint_catalogue.json"
 #: The release drives 26 joints; the seed refuses a catalogue that says otherwise.
 EXPECTED_JOINT_COUNT = 26
 
-#: The variants that drive all 26 joints. pib4edu keeps its own layout and is
-#: not part of the joint model yet.
-JOINT_DATA_VARIANTS = ("pib5advanced", "pib5edu")
+#: The variants that drive all 26 joints. Every variant here gets its own binding
+#: rows, so a robot whose variant is missing from this tuple cannot move its
+#: joints at all: pib4edu was left out and its motors refused every command.
+JOINT_DATA_VARIANTS = ("pib4edu", "pib5advanced", "pib5edu")
 
 #: Rotation ranges in the hardware profiles are centidegrees.
 _CENTIDEGREES_PER_DEGREE = 100.0
