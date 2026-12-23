@@ -846,13 +846,13 @@ def ${generator.FUNCTION_NAME_PLACEHOLDER_}(side: str = "both", parts: str = "al
                     sh_h = wx * 13.0 - 4000.0
                     sh_v = wy * 13.0 - 4000.0
                     targets["upper_arm_left_rotation"] = (
-                        0.5 * sh_h
+                        -0.5 * sh_h
                     ) * cdeg_to_rad
                     targets["shoulder_vertical_left"] = (
                         math.pi / 2.0 + (-0.5 * sh_v - 1000.0) * cdeg_to_rad
                     )
                     targets["elbow_left"] = math.pi / 4.0 + 2500.0 * cdeg_to_rad
-                    targets["lower_arm_left_rotation"] = 9000.0 * cdeg_to_rad
+                    targets["lower_arm_left_rotation"] = -9000.0 * cdeg_to_rad
 
             if parts in ("all", "fingers"):
                 finger_targets = mapper.map_hand(
