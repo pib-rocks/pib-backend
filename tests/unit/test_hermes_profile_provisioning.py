@@ -117,7 +117,7 @@ def test_ensure_profile_creates_profile_with_canonical_factory(
     assert canonical_profile_factory == [
         {
             "name": "pib_p-9",
-            "clone_from": None,
+            "clone_from": "default",
             "clone_all": False,
             "clone_config": True,
             "no_alias": True,
@@ -539,3 +539,86 @@ def test_ensure_profile_keeps_an_existing_model_and_provider(
     cfg = _load_profile_config(pdir)
     _assert_existing_model_is_kept(cfg, "anthropic/claude-opus-5", "openrouter")
     _assert_mcp_servers_pib(cfg)
+
+
+def test_provisioning_clones_from_the_base_home_not_the_active_profile(
+    tmp_path, monkeypatch, sandboxed_hermes_home
+):
+    """PR-2461: a personality without a profile failed with "Source profile 'active'".
+
+    Hermes resolves ``clone_from=None`` to the ACTIVE profile. While the factory runs,
+    the active Hermes home is the profile being created (`hermes_home_scope`), so the
+    clone read from the empty destination and refused with "Source profile 'active'
+    does not exist at <profile_dir>". The seeded personalities Eva and Thomas have no
+    profile yet, so warm-up and the first Smart Chat turn both died there. Naming the
+    base home ("default") clones from the credentials the robot already has.
+    """
+    from contextvars import ContextVar
+
+    from public_api_client.hermes_agent_client import ensure_profile
+    from public_api_client.hermes_daemon import PROFILE_DIRS, hermes_home_scope
+
+    _base_install_with_credentials(sandboxed_hermes_home)
+
+    # The real hermes_constants override semantics, on a context-local home.
+    active_home = ContextVar("active_hermes_home", default=None)
+    constants = types.ModuleType("hermes_constants")
+    constants.get_hermes_home = lambda: Path(
+        active_home.get() or os.environ["HERMES_HOME"]
+    )
+    constants.set_hermes_home_override = active_home.set
+    constants.reset_hermes_home_override = active_home.reset
+    monkeypatch.setitem(sys.modules, "hermes_constants", constants)
+
+    # Mirrors hermes_cli.profiles._resolve_clone_source: None means the active
+    # profile's home, "default" the base home, any other name that profile's dir.
+    clone_sources = []
+    profiles_module = types.ModuleType("hermes_cli.profiles")
+
+    def create_profile(name, clone_from=None, clone_config=False, **_kwargs):
+        if clone_from is None:
+            source = Path(constants.get_hermes_home())
+        elif clone_from == "default":
+            source = Path(os.environ["HERMES_HOME"])
+        else:
+            source = Path(profile_dir_for(clone_from))
+        if not source.is_dir():
+            raise FileNotFoundError(
+                f"Source profile '{clone_from or 'active'}' does not exist at {source}"
+            )
+        clone_sources.append(source)
+        pdir = Path(os.environ["PIB_HERMES_PROFILES_DIR"]) / name
+        pdir.mkdir(parents=True)
+        for dirname in PROFILE_DIRS:
+            (pdir / dirname).mkdir()
+        for relative in ("config.yaml", ".env", "SOUL.md"):
+            candidate = source / relative
+            if candidate.is_file():
+                (pdir / relative).write_bytes(candidate.read_bytes())
+        if not (pdir / "config.yaml").exists():
+            (pdir / "config.yaml").write_text("{}\n", encoding="utf-8")
+        if not (pdir / ".env").exists():
+            (pdir / ".env").write_text(
+                "# Per-profile secrets for this Hermes profile.\n", encoding="utf-8"
+            )
+        return pdir
+
+    profiles_module.create_profile = create_profile
+    profiles_module.profile_exists = lambda _name: False
+    package = types.ModuleType("hermes_cli")
+    package.__path__ = []
+    monkeypatch.setitem(sys.modules, "hermes_cli", package)
+    monkeypatch.setitem(sys.modules, "hermes_cli.profiles", profiles_module)
+
+    pdir = profile_dir_for("p-9")
+    with hermes_home_scope(pdir):
+        ensure_profile("p-9", soul_text="Du bist pib.")
+
+    # Cloned from the base home, not from the profile that was just being created.
+    assert clone_sources == [sandboxed_hermes_home]
+    assert os.path.isdir(pdir)
+    with open(os.path.join(pdir, ".env"), encoding="utf-8") as fh:
+        assert "sk-base-key" in fh.read()
+    _assert_existing_model_is_kept(
+        _load_profile_config(pdir), "anthropic/claude-opus-5"
+    )
