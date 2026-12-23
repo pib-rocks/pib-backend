@@ -26,6 +26,13 @@ in the system properties). A robot that carries several variants - an advanced a
 robot differ in their motor layout, not in their shell - keeps one directory per variant, and
 `GET /robot-model/variants` names the installed ones.
 
+`pib4edu` and `pib5edu` share one bundle: the two robots are the same apart from the number of
+Servo Bricklets (3 vs 4), so the release ships a native bundle for `pib5edu` only and
+`setup/installation_scripts/install_robot_model.sh` installs it into `<root>/pib4edu` through
+its `BUNDLE_VARIANT_ALIASES` (`pib4edu=pib5edu`). The installed `version.json` names the
+variant it serves (`pib4edu`) and keeps the bundle it came from as `assetVariant`
+(`pib5edu`); `robot_model_version.txt` therefore has no pin line of its own for `pib4edu`.
+
 A model root that carries `version.json`, `model.json` and `meshes/` directly, without a
 variant directory, is still served: that is the layout of an installation from before the
 variant directories, and it is used when the active variant has no bundle of its own.

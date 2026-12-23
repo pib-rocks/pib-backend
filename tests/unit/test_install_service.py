@@ -582,3 +582,28 @@ def test_calibrating_a_motor_without_a_startup_pose_still_works(app_ctx):
     result = motor_service.calibrate_motor_zero("elbow_left")
 
     assert result == {"name": "elbow_left", "calibrated": True}
+
+
+def test_an_aliased_bundle_is_stamped_with_the_variant_it_serves(
+    tmp_path: Path, model_root: Path
+):
+    """pib4edu installs the pib5edu bundle; the installed copy names its hardware variant.
+
+    Without the stamp version.json would keep naming pib5edu while the bundle sits in
+    <root>/pib4edu and serves a pib4edu robot.
+    """
+    bundle = _write_bundle(tmp_path / "edu-dir")
+    version_path = bundle / "version.json"
+    document = json.loads(version_path.read_text(encoding="utf-8"))
+    document["variant"] = "pib5edu"
+    version_path.write_text(json.dumps(document), encoding="utf-8")
+    zip_path = _zip_bundle(bundle, tmp_path / "edu.zip")
+
+    install_bundle(str(zip_path), str(model_root), "pib4edu")
+
+    installed = json.loads(
+        (model_root / "pib4edu" / "version.json").read_text(encoding="utf-8")
+    )
+    assert installed["variant"] == "pib4edu"
+    assert installed["assetVariant"] == "pib5edu"
+    assert installed["version"] == "v1.0.0-test"
